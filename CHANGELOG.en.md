@@ -2,6 +2,12 @@
 
 Browse [earlier releases, development logs and commits](HISTORY.md) for the desktop, calculation service and compute node.
 
+## 1.0.1 2026-12-31
+
+- Add AMD Ryzen 8000HX profiles for the 8945HX, 8940HX, 8840HX and 8745HX. Fix the single-CCD fallback and missing standard FMax that blocked automatic calculation on the 8945HX. With all 16 cores active, CCD0 covers cores 0–7 and CCD1 covers cores 8–15. Standard FMax is 5425 MHz.
+- Use capsule switches (ToggleSwitch) for key controls in both main views and the dual-CCD scheduler. Scheduling and Start in Tray at Sign-in now sit side by side at the top. Wider rule labels show longer process names and binding modes.
+- Confirm removal of recognized old startup tasks without losing saved CO/FMax settings. Lightweight GitHub update checks let you skip a version and open GitHub or the Quark Drive mirror in your browser.
+
 ## 1.0　2026-12-31
 
 CurveTamer v1.0 builds on Terry577’s AMD Ryzen CurveAlign v1.0.1.
@@ -15,7 +21,7 @@ CurveTamer v1.0 builds on Terry577’s AMD Ryzen CurveAlign v1.0.1.
 - Uninstall keeps settings, history and backups by default. Only explicit confirmation during interactive uninstall removes `%ProgramData%\CurveAlign\Local`.
 - New CMD and PowerShell wrappers build installers from a portable ZIP or an extracted folder. Portable and corresponding source archives remain available.
 
-## 1.0.1　2026-12-23
+## Upstream CurveAlign 1.0.1 2026-12-23
 
 - Adopt **AMD Ryzen CurveAlign** throughout the app. The executable is now `AMD-Ryzen-CurveAlign.exe`. The Windows ZIP, source ZIP and checksum files share the same prefix.
 - Keep local settings, history and report formats. Startup tasks and snapshots are checked against the full executable path. If you use startup apply, disable it in the old app before upgrading and enable it again when ready. See the [upgrade guide](docs/Guide.en.md).

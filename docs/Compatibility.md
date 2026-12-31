@@ -2,11 +2,11 @@
 
 [使用指南](Guide.md) · [User guide](Guide.en.md) · [Windows 实机验收](Windows-checklist.md)
 
-当前引擎内置 **35 个型号**。程序根据型号匹配标准 FMax，核对实际可用的核心和 CCD 布局。表中的频率是程序使用的参考值。请勿将它当作超频建议。型号未知、拓扑异常或传感器读数缺失时，请停在环境检测阶段。
+当前引擎内置 **39 个型号**。程序根据型号匹配标准 FMax，核对实际可用的核心和 CCD 布局。表中的频率是程序使用的参考值。请勿将它当作超频建议。型号未知、拓扑异常或传感器读数缺失时，请停在环境检测阶段。
 
-The engine recognizes **35 model names**. The nominal topology and standard FMax below come from the app's catalog. Physical validation remains limited to [selected tests](Windows-checklist.md) on one single-CCD system. Stop at environment detection if the model, topology or sensor readings are unexpected.
+The engine recognizes **39 model names**. The nominal topology and standard FMax below come from the app's catalog. Physical validation remains limited to [selected tests](Windows-checklist.md) on one single-CCD system. Stop at environment detection if the model, topology or sensor readings are unexpected.
 
-版本 / Revision `2026-08-12.1` · [cpu-profiles.v1.json](https://github.com/Terry577/AMD-Ryzen-CurveAlign/blob/main/data/cpu-profiles.v1.json)
+版本 / Revision `2026-12-31.1` · [cpu-profiles.v1.json](https://github.com/DRXiaoXi/AMD-Ryzen-CurveTamer/blob/main/data/cpu-profiles.v1.json)
 
 ## Ryzen 9000
 
@@ -26,6 +26,15 @@ The engine recognizes **35 model names**. The nominal topology and standard FMax
 | Ryzen 9 9955HX3D | 16 | 2 | 5425 |
 | Ryzen 9 9955HX | 16 | 2 | 5425 |
 | Ryzen 9 9850HX | 12 | 2 | 5225 |
+
+## Ryzen 8000HX (Dragon Range Refresh)
+
+| 型号 / Model | 核心 / Cores | CCD | 标准 FMax / MHz |
+|---|---:|---:|---:|
+| Ryzen 9 8945HX | 16 | 2 | 5425 |
+| Ryzen 9 8940HX | 16 | 2 | 5325 |
+| Ryzen 7 8840HX | 12 | 2 | 5125 |
+| Ryzen 7 8745HX | 8 | 1 | 5125 |
 
 ## Ryzen 7000
 

@@ -15,7 +15,7 @@ EXPECTED = set("""
     update settings-general settings-about settings-changelog settings-history settings-backup
     license notices source confirmation hardware-info result-application tuning-checkup
     tuning-checkup-narrow device-tuning-curves silicon-quality-curves error information
-    completion phrase sampling co-floor sweet-spot sweet-spot-linear ccd-scheduler
+    completion phrase sampling co-floor sweet-spot sweet-spot-linear ccd-scheduler ccd-scheduler-conflict ccd-scheduler-enabled
 """.split())
 
 
@@ -35,6 +35,8 @@ def check(directory, culture, command):
             raise ValueError(f"{culture}: incomplete screenshot {name}")
     if len({images[key] for key in ("license", "notices", "source")}) != 3:
         raise ValueError(f"{culture}: license tabs did not render separately")
+    if len({images[key] for key in ("ccd-scheduler", "ccd-scheduler-conflict", "ccd-scheduler-enabled")}) != 3:
+        raise ValueError(f"{culture}: tray task states did not render separately")
     print(f"{culture}: {len(images)} WPF fixtures")
     return images["main-compact"]
 

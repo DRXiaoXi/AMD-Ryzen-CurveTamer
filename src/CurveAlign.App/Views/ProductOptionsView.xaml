@@ -55,24 +55,20 @@
                  VerticalAlignment="Center" />
     </Grid>
 
-    <Grid Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="4">
-      <Grid.ColumnDefinitions>
-        <ColumnDefinition Width="*" />
-        <ColumnDefinition Width="*" />
-        <ColumnDefinition Width="*" />
-      </Grid.ColumnDefinitions>
-      <CheckBox Grid.Column="0"
+    <StackPanel Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="3" Orientation="Horizontal"
+                VerticalAlignment="Center">
+      <CheckBox Style="{StaticResource CompactToggleCardCheckBox}" Margin="0,0,10,0"
                 Content="{Binding L[internal_load]}"
                 IsChecked="{Binding UseInternalWorkload}"
                 IsEnabled="{Binding IsIdle}" />
-      <CheckBox Grid.Column="1"
+      <CheckBox Style="{StaticResource CompactToggleCardCheckBox}" Margin="0,0,10,0"
                 Content="{Binding L[measured_rank]}"
                 IsChecked="{Binding UseMeasuredRanking}"
                 IsEnabled="{Binding IsIdle}" />
-      <CheckBox Grid.Column="2"
+      <CheckBox Style="{StaticResource CompactToggleCardCheckBox}"
                 Content="{Binding L[voltage_limit]}"
                 IsChecked="{Binding EnableVoltageLimitTest}"
                 IsEnabled="{Binding IsIdle}" />
-    </Grid>
+    </StackPanel>
   </Grid>
 </UserControl>

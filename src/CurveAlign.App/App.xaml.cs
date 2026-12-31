@@ -581,7 +581,15 @@ public partial class App : Application
         {
             var window = item.Open();
             if (window is CcdSchedulerWindow scheduler)
+            {
+                await Task.Delay(250);
                 scheduler.VerifyFiltersForScreenshot();
+                scheduler.PreviewTrayStatus(TrayTaskStatus.Conflict);
+                SaveScreenshot(window, Path.Combine(directory, "ccd-scheduler-conflict.png"));
+                scheduler.PreviewTrayStatus(TrayTaskStatus.Enabled);
+                SaveScreenshot(window, Path.Combine(directory, "ccd-scheduler-enabled.png"));
+                scheduler.PreviewTrayStatus(TrayTaskStatus.Missing);
+            }
             await Task.Delay(250);
             if (window is SettingsWindow settings && item.Name == "settings-about.png")
             {

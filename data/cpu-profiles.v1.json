@@ -1,5 +1,5 @@
 {
-  "Revision": "2026-08-12.1",
+  "Revision": "2026-12-31.1",
   "TemperatureReference": "amd-official-max-operating-temperature-2026-08-12",
   "Profiles": [
     {
@@ -98,6 +98,34 @@
       "StandardFmaxMhz": 5225,
       "NominalCcdCount": 2,
       "NominalCoreCount": 12,
+      "TemperatureLimitCelsius": null
+    },
+    {
+      "Model": "Ryzen 9 8945HX",
+      "StandardFmaxMhz": 5425,
+      "NominalCcdCount": 2,
+      "NominalCoreCount": 16,
+      "TemperatureLimitCelsius": null
+    },
+    {
+      "Model": "Ryzen 9 8940HX",
+      "StandardFmaxMhz": 5325,
+      "NominalCcdCount": 2,
+      "NominalCoreCount": 16,
+      "TemperatureLimitCelsius": null
+    },
+    {
+      "Model": "Ryzen 7 8840HX",
+      "StandardFmaxMhz": 5125,
+      "NominalCcdCount": 2,
+      "NominalCoreCount": 12,
+      "TemperatureLimitCelsius": null
+    },
+    {
+      "Model": "Ryzen 7 8745HX",
+      "StandardFmaxMhz": 5125,
+      "NominalCcdCount": 1,
+      "NominalCoreCount": 8,
       "TemperatureLimitCelsius": null
     },
     {

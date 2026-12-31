@@ -7,6 +7,8 @@ using CurveAlign.Core.Configuration;
 using CurveAlign.Core.Domain;
 using CurveAlign.Infrastructure.Execution;
 using CurveAlign.Infrastructure.Persistence;
+using CurveAlign.Infrastructure.Scheduling;
+using CurveAlign.Infrastructure.Smu;
 using Microsoft.Data.Sqlite;
 using Xunit;
 
@@ -14,6 +16,65 @@ namespace CurveAlign.Tests;
 
 public sealed class TestFmaxTests
 {
+    [Fact]
+    public void EmbeddedCatalogIncludesAllProfiles()
+    {
+        Assert.Equal(39, StandardFmaxLookup.ListCatalog().Count);
+        Assert.False(StandardFmaxLookup.Resolve("AMD Ryzen 9 8945HX Other with Radeon Graphics").Matched);
+    }
+
+    [Theory]
+    [InlineData("Ryzen 9 8945HX", 5425, 2, 16)]
+    [InlineData("Ryzen 9 8940HX", 5325, 2, 16)]
+    [InlineData("Ryzen 7 8840HX", 5125, 2, 12)]
+    [InlineData("Ryzen 7 8745HX", 5125, 1, 8)]
+    public void DragonRangeRefreshResolvesTopologyAndStartsCalculation(
+        string model, int fmax, int ccdCount, int coreCount)
+    {
+        var brand = $"AMD {model} with Radeon Graphics";
+        var profile = StandardFmaxLookup.Resolve(brand);
+        Assert.True(profile.Matched);
+        Assert.Equal(model, profile.ProfileModel);
+        Assert.Equal(fmax, profile.FmaxMhz);
+        Assert.Equal(ccdCount, profile.CcdCount);
+        Assert.Equal(coreCount, profile.NominalCoreCount);
+        Assert.Null(StandardFmaxLookup.TemperatureLimit(brand));
+
+        var cores = CoreTopology.Create(Enumerable.Range(0, coreCount)
+            .ToDictionary(id => id, id => Enumerable.Range(id * 2, 2)));
+        var dies = HardwareCcdTopologyBuilder.Create(cores,
+            Assert.IsType<int>(profile.CcdCount), Assert.IsType<int>(profile.NominalCoreCount));
+        Assert.Equal(ccdCount, dies.CcdCount);
+        var perDie = coreCount / ccdCount;
+        var cache = new Dictionary<ulong, int>();
+        for (int ccd = 0; ccd < ccdCount; ccd++)
+        {
+            Assert.Equal(Enumerable.Range(ccd * perDie, perDie), dies.CoreIdsFor(ccd));
+            cache[((1UL << (perDie * 2)) - 1) << (ccd * perDie * 2)] = 32;
+        }
+        var scheduler = SchedulerTopology.Create(cores, dies, coreCount * 2, cache, null);
+        if (ccdCount == 2)
+        {
+            Assert.NotNull(scheduler);
+            Assert.Equal(perDie, scheduler.First.Cores);
+            Assert.Equal(perDie, scheduler.Second.Cores);
+            Assert.Equal((1UL << coreCount) - 1, scheduler.First.Mask);
+            Assert.Equal(scheduler.First.Mask << coreCount, scheduler.Second.Mask);
+        }
+        else
+            Assert.Null(scheduler);
+
+        var ranking = cores.PhysicalCoreIds.Select(id => new CalculationCore(
+            id, dies.CcdFor(id), cores.LogicalIdsFor(id), id % perDie + 1, id == 0, id == 1)).ToArray();
+        var request = Request(null) with
+        {
+            Cpu = new(brand, dies.CcdCount, coreCount, coreCount * 2, ranking),
+            InitialHardware = new(cores.PhysicalCoreIds.ToDictionary(id => id, _ => 0), Original),
+        };
+        var step = new CalculationEngine().Start(request);
+        Assert.Equal(fmax, Assert.IsType<MeasureVoltageWindowDecision>(step.Decision).FmaxMhz);
+    }
+
     private const int Original = 5200;
     private const int Custom = 5375;
     private static CalculationStartRequest Request(int? target, bool sweep = false) =>

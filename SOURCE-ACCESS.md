@@ -2,11 +2,13 @@
 
 [CurveTamer](https://github.com/DRXiaoXi/AMD-Ryzen-CurveTamer) 基于 [Terry577/AMD-Ryzen-CurveAlign v1.0.1](https://github.com/Terry577/AMD-Ryzen-CurveAlign/tree/v1.0.1) 派生，沿用 GPL-3.0-only 许可。维护者为[逐梦之子-晓夕](https://space.bilibili.com/630440925)。
 
-[v1.0 Release · SHA-256](https://github.com/DRXiaoXi/AMD-Ryzen-CurveTamer/releases/tag/v1.0) · Windows 10/11 x64 · .NET 10 Desktop Runtime x64
+[v1.0.1 Release · SHA-256](https://github.com/DRXiaoXi/AMD-Ryzen-CurveTamer/releases/tag/v1.0.1) · Windows 10/11 x64 · .NET 10 Desktop Runtime x64
 
-- Windows 安装程序 [CurveTamer-1.0-win-x64-Setup.exe](https://github.com/DRXiaoXi/AMD-Ryzen-CurveTamer/releases/download/v1.0/CurveTamer-1.0-win-x64-Setup.exe)
-- 绿色压缩包 [AMD-Ryzen-CurveAlign-1.0-win-x64.zip](https://github.com/DRXiaoXi/AMD-Ryzen-CurveTamer/releases/download/v1.0/AMD-Ryzen-CurveAlign-1.0-win-x64.zip)
-- 对应源码包 [AMD-Ryzen-CurveAlign-1.0-source.zip](https://github.com/DRXiaoXi/AMD-Ryzen-CurveTamer/releases/download/v1.0/AMD-Ryzen-CurveAlign-1.0-source.zip)
+- Windows 安装程序 [CurveTamer-1.0.1-win-x64-Setup.exe](https://github.com/DRXiaoXi/AMD-Ryzen-CurveTamer/releases/download/v1.0.1/CurveTamer-1.0.1-win-x64-Setup.exe)
+- 绿色压缩包 [AMD-Ryzen-CurveAlign-1.0.1-win-x64.zip](https://github.com/DRXiaoXi/AMD-Ryzen-CurveTamer/releases/download/v1.0.1/AMD-Ryzen-CurveAlign-1.0.1-win-x64.zip)
+- 对应源码包 [AMD-Ryzen-CurveAlign-1.0.1-source.zip](https://github.com/DRXiaoXi/AMD-Ryzen-CurveTamer/releases/download/v1.0.1/AMD-Ryzen-CurveAlign-1.0.1-source.zip)
+
+[夸克网盘 / Quark Drive](https://pan.quark.cn/s/edcd7579a26a)（提取码 / access code `Fhmq`）
 
 [CurveTamer](https://github.com/DRXiaoXi/AMD-Ryzen-CurveTamer) is derived from [Terry577/AMD-Ryzen-CurveAlign v1.0.1](https://github.com/Terry577/AMD-Ryzen-CurveAlign/tree/v1.0.1) under GPL-3.0-only. Maintained by [逐梦之子-晓夕](https://space.bilibili.com/630440925).
 
@@ -14,7 +16,7 @@
 
 The installer omits the nested source ZIP. Download the matching source above, run `python scripts/build_windows.py --fetch`, then run `python scripts/build_installer.py` with Inno Setup 6.3 or later in the 6.x series.
 
-绿色压缩包包含 `AMD-Ryzen-CurveAlign-1.0-source.zip`，与 Windows 包同名版本的源码包也可单独获取。解压后从根目录运行 `python scripts/build_windows.py --fetch`。需要 .NET SDK 10.0.405、Python 3.10+ 及还原依赖所需的联网或离线缓存。已填充缓存时可使用 `--offline`。下载者可以自行修改、重新构建及再分发适用许可证所覆盖的部分。第三方保留各自声明。
+绿色压缩包包含 `AMD-Ryzen-CurveAlign-1.0.1-source.zip`，与 Windows 包同名版本的源码包也可单独获取。解压后从根目录运行 `python scripts/build_windows.py --fetch`。需要 .NET SDK 10.0.405、Python 3.10+ 及还原依赖所需的联网或离线缓存。已填充缓存时可使用 `--offline`。下载者可以自行修改、重新构建及再分发适用许可证所覆盖的部分。第三方保留各自声明。
 
 In the portable release, the source ZIP beside the executable contains this application's preferred source, build scripts, lock files, both helpers, the Arca port, ZenStates-Core, the PawnIO module sources and their include files. It is also provided as a separate artifact at no extra cost. Keep these materials available to every recipient for the full life of the binary download. A checkout of the parent Arca tag alone omits its submodule.
 

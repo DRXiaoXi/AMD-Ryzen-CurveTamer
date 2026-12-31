@@ -412,6 +412,82 @@
       </Setter>
     </Style>
 
+    <!-- Both card sizes share the CheckBox template and state transitions. -->
+    <Style x:Key="ToggleCardCheckBox" TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}">
+      <Style.Resources>
+        <CornerRadius x:Key="ToggleCardRadius">9</CornerRadius>
+        <Style x:Key="ToggleTrackSize" TargetType="Border">
+          <Setter Property="Width" Value="36" />
+          <Setter Property="Height" Value="20" />
+          <Setter Property="CornerRadius" Value="10" />
+        </Style>
+        <Style x:Key="ToggleDotSize" TargetType="Ellipse">
+          <Setter Property="Width" Value="16" />
+          <Setter Property="Height" Value="16" />
+        </Style>
+      </Style.Resources>
+      <Setter Property="HorizontalAlignment" Value="Left" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Background" Value="White" />
+      <Setter Property="BorderBrush" Value="#CBD5E1" />
+      <Setter Property="BorderThickness" Value="1.2" />
+      <Setter Property="Padding" Value="11,6" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="CheckBox">
+            <Border x:Name="Card" CornerRadius="{DynamicResource ToggleCardRadius}"
+                    Padding="{TemplateBinding Padding}" Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
+              <DockPanel>
+                <Border x:Name="Track" Style="{DynamicResource ToggleTrackSize}" Background="#CBD5E1"
+                        VerticalAlignment="Center" Padding="2" Margin="0,0,8,0">
+                  <Ellipse x:Name="Dot" Style="{DynamicResource ToggleDotSize}" Fill="White"
+                           HorizontalAlignment="Left" VerticalAlignment="Center" />
+                </Border>
+                <ContentPresenter VerticalAlignment="Center" RecognizesAccessKey="True" />
+              </DockPanel>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Card" Property="BorderBrush" Value="#93B4EF" />
+              </Trigger>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="Track" Property="Background" Value="{StaticResource PrimaryBrush}" />
+                <Setter TargetName="Dot" Property="HorizontalAlignment" Value="Right" />
+                <Setter TargetName="Card" Property="Background" Value="#EAF2FF" />
+                <Setter TargetName="Card" Property="BorderBrush" Value="#3B82F6" />
+                <Setter Property="Foreground" Value="#174B99" />
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="Card" Property="BorderBrush" Value="{StaticResource PrimaryHoverBrush}" />
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Opacity" Value="0.65" />
+                <Setter Property="Cursor" Value="Arrow" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key="CompactToggleCardCheckBox" TargetType="CheckBox" BasedOn="{StaticResource ToggleCardCheckBox}">
+      <Style.Resources>
+        <CornerRadius x:Key="ToggleCardRadius">8</CornerRadius>
+        <Style x:Key="ToggleTrackSize" TargetType="Border">
+          <Setter Property="Width" Value="30" />
+          <Setter Property="Height" Value="17" />
+          <Setter Property="CornerRadius" Value="8.5" />
+        </Style>
+        <Style x:Key="ToggleDotSize" TargetType="Ellipse">
+          <Setter Property="Width" Value="13" />
+          <Setter Property="Height" Value="13" />
+        </Style>
+      </Style.Resources>
+      <Setter Property="Padding" Value="9,4" />
+      <Setter Property="BorderThickness" Value="1" />
+    </Style>
+
     <Style TargetType="GroupBox">
       <Setter Property="Margin" Value="0,0,0,10" />
       <Setter Property="Padding" Value="14,8,14,10" />

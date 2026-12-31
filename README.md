@@ -4,11 +4,11 @@
 
 [CurveTamer](https://github.com/DRXiaoXi/AMD-Ryzen-CurveTamer) 基于 [Terry577/AMD-Ryzen-CurveAlign v1.0.1](https://github.com/Terry577/AMD-Ryzen-CurveAlign/tree/v1.0.1) 派生，沿用 GPL-3.0-only 许可。维护者为[逐梦之子-晓夕](https://space.bilibili.com/630440925)。
 
-[v1.0 Release · SHA-256](https://github.com/DRXiaoXi/AMD-Ryzen-CurveTamer/releases/tag/v1.0) · Windows 10/11 x64 · .NET 10 Desktop Runtime x64
+[v1.0.1 Release · SHA-256](https://github.com/DRXiaoXi/AMD-Ryzen-CurveTamer/releases/tag/v1.0.1) · Windows 10/11 x64 · .NET 10 Desktop Runtime x64
 
-- Windows 安装程序 [CurveTamer-1.0-win-x64-Setup.exe](https://github.com/DRXiaoXi/AMD-Ryzen-CurveTamer/releases/download/v1.0/CurveTamer-1.0-win-x64-Setup.exe)
-- 绿色压缩包 [AMD-Ryzen-CurveAlign-1.0-win-x64.zip](https://github.com/DRXiaoXi/AMD-Ryzen-CurveTamer/releases/download/v1.0/AMD-Ryzen-CurveAlign-1.0-win-x64.zip)
-- 对应源码包 [AMD-Ryzen-CurveAlign-1.0-source.zip](https://github.com/DRXiaoXi/AMD-Ryzen-CurveTamer/releases/download/v1.0/AMD-Ryzen-CurveAlign-1.0-source.zip)
+- Windows 安装程序 [CurveTamer-1.0.1-win-x64-Setup.exe](https://github.com/DRXiaoXi/AMD-Ryzen-CurveTamer/releases/download/v1.0.1/CurveTamer-1.0.1-win-x64-Setup.exe)
+- 绿色压缩包 [AMD-Ryzen-CurveAlign-1.0.1-win-x64.zip](https://github.com/DRXiaoXi/AMD-Ryzen-CurveTamer/releases/download/v1.0.1/AMD-Ryzen-CurveAlign-1.0.1-win-x64.zip)
+- 对应源码包 [AMD-Ryzen-CurveAlign-1.0.1-source.zip](https://github.com/DRXiaoXi/AMD-Ryzen-CurveTamer/releases/download/v1.0.1/AMD-Ryzen-CurveAlign-1.0.1-source.zip)
 
 国内备用下载：[夸克网盘](https://pan.quark.cn/s/edcd7579a26a)（提取码 `Fhmq`）。常规启动时默认向 GitHub 查询最新版本，可在「软件设置 → 常规 → 更新设置」关闭。下载页由浏览器打开，程序不会下载安装包。
 
@@ -17,7 +17,7 @@
 > [!WARNING]
 > **驱动提示**　旧版 local.3 在 PawnIO 就绪后首次检测 CPU 时可能静默安装并自动启动 InpOut 驱动。从 local.4 起已移除该依赖，不会卸载已有驱动。
 >
-> **v1.0 正式版未签名，尚待 Ryzen 实机验证。** 下载后请核对发布页上的 SHA-256。开始计算后，程序会临时写入 CO 和 FMax，可能导致死机、重启或数据丢失。请先备份，在专用测试机上从“检测环境”开始。硬锁或断电时可能无法恢复。计算完成后仍需独立验证稳定性。
+> **v1.0.1 正式版未签名，尚待 Ryzen 实机验证。** 下载后请核对发布页上的 SHA-256。开始计算后，程序会临时写入 CO 和 FMax，可能导致死机、重启或数据丢失。请先备份，在专用测试机上从“检测环境”开始。硬锁或断电时可能无法恢复。计算完成后仍需独立验证稳定性。
 
 ![CurveAlign 详细界面，逐核查看测试 CO、测量电压、参考电压和电压差](docs/images/curvealign-zh.png)
 
@@ -38,10 +38,10 @@
 
 ## 第一次使用
 
-**从 v1.0.0 升级**　如果启用了开机应用，请先在旧版中关闭。退出旧版后解压到新目录，确认新版检测结果与配置正确后再按需启用。已有设置和历史记录可继续使用。
+**从 CurveTamer v1.0 升级**　如果启用了开机应用，请先在旧版中关闭。退出旧版后解压到新目录，确认新版检测结果与配置正确后再按需启用。已有设置和历史记录可继续使用。
 
 1. **准备测试机。** 安装 [.NET 10 Desktop Runtime x64](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) 和[官方 PawnIO](https://pawnio.eu/)。关闭其他调校工具。驱动若被拦截，请停止测试，保留 Windows 安全保护。
-2. **安装或解压。** 安装版运行 Setup.exe 并按向导操作。绿色版请按以下步骤操作。 核对[发布页](https://github.com/DRXiaoXi/AMD-Ryzen-CurveTamer/releases/tag/v1.0)的 SHA-256，将完整 ZIP 解压到仅管理员可修改的新目录。保留旧安装和配置，以管理员权限启动 `AMD-Ryzen-CurveAlign.exe`。
+2. **安装或解压。** 安装版运行 Setup.exe 并按向导操作。绿色版请按以下步骤操作。 核对[发布页](https://github.com/DRXiaoXi/AMD-Ryzen-CurveTamer/releases/tag/v1.0.1)的 SHA-256，将完整 ZIP 解压到仅管理员可修改的新目录。保留旧安装和配置，以管理员权限启动 `AMD-Ryzen-CurveAlign.exe`。
 3. **先检测环境。** 核对 CPU 型号、可用核心数、CCD 布局、电压传感器和标准 FMax。若型号未知、读数缺失或布局不符，请停在检测阶段。首次测试请勿启用开机应用。
 
 [使用指南](docs/Guide.md) · [实测结果](docs/Verification.md) · [Windows 实机验收清单](docs/Windows-checklist.md) · [旧版数据迁移与回退](docs/Migration.md)
@@ -72,17 +72,17 @@ flowchart LR
 
 ## 从源码构建
 
-当前版本为 **v1.0**。查看[更新日志](CHANGELOG.md)和[实机测试范围](docs/Verification.md)。
+当前版本为 **v1.0.1**。查看[更新日志](CHANGELOG.md)和[实机测试范围](docs/Verification.md)。
 
 使用 `global.json` 指定的 .NET 10 SDK 和 Python 3.10+，在仓库根目录运行以下命令。
 
 ```sh
 python scripts/build_windows.py --fetch
-python scripts/check_offline.py dist/AMD-Ryzen-CurveAlign-1.0-win-x64.zip
+python scripts/check_offline.py dist/AMD-Ryzen-CurveAlign-1.0.1-win-x64.zip
 python scripts/build_installer.py  # Inno Setup 6.3+ (6.x)
 ```
 
-本地构建默认不签名。Windows 包、对应源码及校验值写入 `dist/`。复现已发布版本请使用[对应标签](https://github.com/DRXiaoXi/AMD-Ryzen-CurveTamer/tree/v1.0)。[开发与离线构建](docs/Development.md) · [验证记录](docs/Verification.md) · [组件与源码](SOURCE-ACCESS.md)
+本地构建默认不签名。Windows 包、对应源码及校验值写入 `dist/`。复现已发布版本请使用[对应标签](https://github.com/DRXiaoXi/AMD-Ryzen-CurveTamer/tree/v1.0.1)。[开发与离线构建](docs/Development.md) · [验证记录](docs/Verification.md) · [组件与源码](SOURCE-ACCESS.md)
 
 ## 项目沿革与许可
 

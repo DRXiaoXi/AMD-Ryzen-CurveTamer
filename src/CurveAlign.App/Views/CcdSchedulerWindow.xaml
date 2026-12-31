@@ -14,6 +14,20 @@
       <Setter Property="BorderThickness" Value="1"/>
       <Setter Property="Padding" Value="15,12"/>
     </Style>
+    <Style x:Key="NeutralBadge" TargetType="Border">
+      <Setter Property="CornerRadius" Value="12"/>
+      <Setter Property="Padding" Value="9,4"/>
+      <Setter Property="Background" Value="#F1F5F9"/>
+      <Setter Property="TextElement.Foreground" Value="#475569"/>
+    </Style>
+    <Style x:Key="RegisteredBadge" TargetType="Border" BasedOn="{StaticResource NeutralBadge}">
+      <Setter Property="Background" Value="#DCFCE7"/>
+      <Setter Property="TextElement.Foreground" Value="#166534"/>
+    </Style>
+    <Style x:Key="AlertBadge" TargetType="Border" BasedOn="{StaticResource NeutralBadge}">
+      <Setter Property="Background" Value="#FEE2E2"/>
+      <Setter Property="TextElement.Foreground" Value="#991B1B"/>
+    </Style>
     <Style x:Key="Cell" TargetType="TextBlock">
       <Setter Property="Margin" Value="7,0"/>
       <Setter Property="VerticalAlignment" Value="Center"/>
@@ -32,9 +46,19 @@
       <RowDefinition Height="Auto"/>
     </Grid.RowDefinitions>
     <DockPanel Margin="0,0,0,12">
-      <CheckBox x:Name="Enable" DockPanel.Dock="Right" VerticalAlignment="Center"
-                Content="{Binding [sched_enable]}" Click="ControlsChanged"/>
-      <TextBlock Text="{Binding [sched_title]}" FontWeight="Bold" FontSize="22"/>
+      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+        <CheckBox x:Name="Enable" Style="{StaticResource ToggleCardCheckBox}"
+                  Content="{Binding [sched_enable]}" Click="ControlsChanged"/>
+        <CheckBox x:Name="StartupCheck" Style="{StaticResource ToggleCardCheckBox}" Margin="12,0,0,0"
+                  IsEnabled="False" Click="StartupClick" Content="{Binding [tray_start]}"
+                  ToolTipService.ShowOnDisabled="True" ToolTip="{Binding [tray_start_hint]}"/>
+        <Border x:Name="StartupBadge" VerticalAlignment="Center" Margin="8,0,0,0" Visibility="Collapsed">
+          <TextBlock x:Name="StartupStatus" FontSize="12" FontWeight="SemiBold"/>
+        </Border>
+        <Button x:Name="RemoveTrayTask" Style="{StaticResource DangerButton}" Visibility="Collapsed"
+                Margin="8,0,0,0" Content="{Binding [remove_tray]}" Click="RemoveTrayClick"/>
+      </StackPanel>
+      <TextBlock Text="{Binding [sched_title]}" FontWeight="Bold" FontSize="22" VerticalAlignment="Center"/>
     </DockPanel>
     <UniformGrid Grid.Row="1" Columns="2" x:Name="Cards"/>
     <Grid Grid.Row="2" Margin="0,10">
@@ -71,7 +95,7 @@
     </Border>
     <DockPanel Grid.Row="4" Margin="0,12,0,9">
       <Button DockPanel.Dock="Right" Click="RefreshClick" Content="{Binding [refresh]}" MinWidth="80"/>
-      <CheckBox DockPanel.Dock="Right" Margin="15,0" VerticalAlignment="Center" x:Name="OnlyWindows"
+      <CheckBox Style="{StaticResource CompactToggleCardCheckBox}" DockPanel.Dock="Right" Margin="15,0" VerticalAlignment="Center" x:Name="OnlyWindows"
                 IsChecked="True" Content="{Binding [sched_only]}" Checked="FilterChanged" Unchecked="FilterChanged"/>
       <TextBlock DockPanel.Dock="Right" x:Name="ProcessCount" Margin="12,0,0,0"
                  VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}"/>
@@ -84,7 +108,7 @@
         <DataGridTemplateColumn SortMemberPath="RoleText" Width="152" CanUserSort="True">
           <DataGridTemplateColumn.CellTemplate>
             <DataTemplate>
-              <ComboBox ItemsSource="{Binding Choices}" Margin="4,3" IsEnabled="{Binding Editable}"
+              <ComboBox ItemsSource="{Binding Choices}" Height="30" Margin="4,0" VerticalAlignment="Center" IsEnabled="{Binding Editable}"
                         SelectedIndex="{Binding RoleIndex, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                         AutomationProperties.Name="{Binding Name}"/>
             </DataTemplate>
@@ -94,7 +118,7 @@
           <DataGridTemplateColumn.CellTemplate>
             <DataTemplate>
               <Grid>
-                <ComboBox Margin="4,3" Visibility="{Binding ModeVisibility}" ItemsSource="{Binding Modes}"
+                <ComboBox Height="30" Margin="4,0" VerticalAlignment="Center" Visibility="{Binding ModeVisibility}" ItemsSource="{Binding Modes}"
                           SelectedIndex="{Binding ModeIndex, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                           AutomationProperties.Name="{Binding ModeText}"/>
                 <TextBlock Text="{Binding ModeText}" Style="{StaticResource Cell}" Visibility="{Binding FixedVisibility}"/>
@@ -111,18 +135,8 @@
     </DataGrid>
     <DockPanel Grid.Row="6" Margin="0,10,0,0">
       <Button DockPanel.Dock="Right" Content="{Binding [close]}" Click="CloseClick" MinWidth="88"/>
-      <StackPanel>
-        <WrapPanel>
-          <CheckBox x:Name="StartupCheck" IsEnabled="False" Click="StartupClick"
-                    Content="{Binding [tray_start]}" VerticalAlignment="Center"/>
-          <Button x:Name="RemoveTrayTask" Style="{StaticResource DangerButton}" Visibility="Collapsed" Margin="12,0,0,0"
-                  Content="{Binding [remove_tray]}" Click="RemoveTrayClick"/>
-          <TextBlock x:Name="StartupStatus" Margin="14,0,0,0" VerticalAlignment="Center"
-                     Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"/>
-        </WrapPanel>
-        <TextBlock Text="{Binding [sched_privacy]}" TextWrapping="Wrap" Margin="0,5,0,0"
-                   Foreground="{StaticResource MutedBrush}" FontSize="12"/>
-      </StackPanel>
+      <TextBlock Text="{Binding [sched_privacy]}" TextWrapping="Wrap" Margin="0,0,16,0"
+                 VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" FontSize="12"/>
     </DockPanel>
   </Grid>
 </views:SmoothWindow>

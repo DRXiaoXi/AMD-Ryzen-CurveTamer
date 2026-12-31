@@ -31,7 +31,7 @@ jobs:
       - run: dotnet restore third_party/ryzen-smu-cli.Tests --locked-mode
       - run: dotnet test third_party/ryzen-smu-cli.Tests -c Release --no-restore
       - run: python scripts/build_windows.py
-      - run: python scripts/check_offline.py dist/AMD-Ryzen-CurveAlign-1.0-win-x64.zip
+      - run: python scripts/check_offline.py dist/AMD-Ryzen-CurveAlign-1.0.1-win-x64.zip
       - name: Check signing failures and archive integrity without credentials
         run: python scripts/check_signing.py -v SigningChecks
       - name: Check the packaged Windows executable in both languages

@@ -20,7 +20,8 @@
         Closing="Window_Closing">
   <Window.Resources>
     <DataTemplate x:Key="SweetSpotOption">
-      <CheckBox Content="{Binding L[sweet_toggle]}" IsChecked="{Binding AutomaticFmax}"
+      <CheckBox Style="{StaticResource CompactToggleCardCheckBox}"
+                Content="{Binding L[sweet_toggle]}" IsChecked="{Binding AutomaticFmax}"
                 AutomationProperties.Name="{Binding L[sweet_toggle]}"
                 IsEnabled="{Binding CanChooseFmax}" VerticalAlignment="Center"
                 ToolTipService.ShowOnDisabled="True" ToolTip="{Binding L[sweet_hint]}" />
@@ -202,7 +203,7 @@
                       SelectionChanged="CoFloor_SelectionChanged"
                       AutomationProperties.Name="{Binding L[co_floor]}"
                       IsEnabled="{Binding IsIdle}" />
-            <CheckBox Margin="18,0,0,0" VerticalAlignment="Center"
+            <CheckBox Style="{StaticResource CompactToggleCardCheckBox}" Margin="14,0,0,0"
                       Content="{Binding L[voltage_limit]}" IsChecked="{Binding EnableVoltageLimitTest}"
                       IsEnabled="{Binding IsIdle}" />
           </StackPanel>
@@ -452,11 +453,8 @@
                      Text="{Binding L[test_fmax]}" />
           <StackPanel Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="3" Orientation="Horizontal"
                       VerticalAlignment="Center">
-            <Border Background="#F3F7FF" BorderBrush="#C8D7F8" BorderThickness="1"
-                    CornerRadius="7" Padding="10,4" Margin="0,0,12,0" MinHeight="34">
-              <ContentControl Content="{Binding}" ContentTemplate="{StaticResource SweetSpotOption}"
-                              FontWeight="SemiBold" VerticalAlignment="Center" />
-            </Border>
+            <ContentControl Content="{Binding}" ContentTemplate="{StaticResource SweetSpotOption}"
+                            Margin="0,0,12,0" VerticalAlignment="Center" />
             <ContentControl Content="{Binding}" ContentTemplate="{StaticResource TestFmaxStepper}" />
           </StackPanel>
         </Grid>

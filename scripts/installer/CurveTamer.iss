@@ -4,10 +4,10 @@
 #endif
 
 #ifndef ReleaseVersion
-  #define ReleaseVersion "1.0"
+  #define ReleaseVersion "1.0.1"
 #endif
 #ifndef NumericVersion
-  #define NumericVersion "1.0.0.0"
+  #define NumericVersion "1.0.1.0"
 #endif
 #ifndef ChineseFile
   #define ChineseFile "scripts\installer\Languages\ChineseSimplified.isl"
@@ -192,12 +192,12 @@ end;
 
 procedure OnDownloadDotNetClick(Sender: TObject);
 begin
-  OpenUrlAsUser('https://dotnet.microsoft.com/download/dotnet/10.0');
+  OpenUrlAsUser('https://aka.ms/dotnet/10.0/windowsdesktop-runtime-win-x64.exe');
 end;
 
 procedure OnDownloadPawnIoClick(Sender: TObject);
 begin
-  OpenUrlAsUser('https://pawnio.eu/');
+  OpenUrlAsUser('https://github.com/namazso/PawnIO.Setup/releases/latest/download/PawnIO_setup.exe');
 end;
 
 procedure RefreshEnvStatus;

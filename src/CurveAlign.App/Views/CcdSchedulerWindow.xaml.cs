@@ -41,7 +41,7 @@ public partial class CcdSchedulerWindow : SmoothWindow
         if (owner.IsScreenshotMode)
         {
             _topology = new(new(0xffff, 8, 96, new(1085000, 8.5)), new(0xffff0000, 8, 32, new(1075000, 6.25)));
-            _settings = new() { Enabled = true, Rules = [new("Arena.exe", ScheduleRole.Game, GameLockMode.Soft),
+            _settings = new() { Enabled = true, Rules = [new("DeltaForceClient-Win64-Shipping.exe", ScheduleRole.Game, GameLockMode.Soft),
                 new("GameHub.exe", ScheduleRole.Launcher)] };
         }
         InitializeComponent();
@@ -82,14 +82,27 @@ public partial class CcdSchedulerWindow : SmoothWindow
         RemoveTrayTask.Visibility = status == TrayTaskStatus.Conflict ? Visibility.Visible : Visibility.Collapsed;
         StartupCheck.IsChecked = status == TrayTaskStatus.Enabled;
         StartupCheck.IsEnabled = CcdTrayTask.CanToggle(status);
+        StartupBadge.Visibility = Visibility.Visible;
+        StartupBadge.Style = (Style)FindResource(status switch
+        {
+            TrayTaskStatus.Enabled => "RegisteredBadge",
+            TrayTaskStatus.Conflict or TrayTaskStatus.Error => "AlertBadge",
+            _ => "NeutralBadge"
+        });
         StartupStatus.Text = _l[status switch
         {
             TrayTaskStatus.Enabled => "tray_enabled",
             TrayTaskStatus.Missing => "tray_missing",
             TrayTaskStatus.Disabled => "tray_disabled",
-            TrayTaskStatus.Conflict => "tray_conflict",
-            _ => "tray_error"
+            TrayTaskStatus.Conflict => "tray_badge_conflict",
+            _ => "tray_badge_error"
         }];
+        StartupBadge.ToolTip = status switch
+        {
+            TrayTaskStatus.Conflict => _l["tray_conflict"],
+            TrayTaskStatus.Error => _l["tray_error"],
+            _ => StartupStatus.Text
+        };
     }
 
     private async Task CheckStartupAsync()
@@ -204,7 +217,7 @@ public partial class CcdSchedulerWindow : SmoothWindow
             var suffix = rule.Role == ScheduleRole.Game && rule.LockMode is { } mode
                 ? "   ·   " + _modes[(int)mode + 1] : "";
             var label = new TextBlock { Text = $"{_roles[(int)rule.Role]}   ·   {Path.GetFileName(rule.Executable)}{suffix}",
-                VerticalAlignment = VerticalAlignment.Center, MaxWidth = 320, TextTrimming = TextTrimming.CharacterEllipsis };
+                VerticalAlignment = VerticalAlignment.Center, MaxWidth = 480, TextTrimming = TextTrimming.CharacterEllipsis };
             if (rule.Role == ScheduleRole.Game)
             {
                 // Rules added from disk are editable before the game is running.
@@ -426,6 +439,14 @@ public partial class CcdSchedulerWindow : SmoothWindow
                 }
             }
         }
+    }
+
+    internal void PreviewTrayStatus(TrayTaskStatus status)
+    {
+        if (!_owner.IsScreenshotMode)
+            throw new InvalidOperationException("Screenshot mode is required.");
+        SetStartupStatus(status);
+        UpdateLayout();
     }
 
     internal void VerifyFiltersForScreenshot()
