@@ -54,6 +54,9 @@ scripts/distribution.py
 scripts/index_sources.py
 scripts/inputs.json
 scripts/installer/CurveTamer.iss
+scripts/installer/Languages/ChineseSimplified.isl
+scripts/pack_installer.cmd
+scripts/pack_installer.ps1
 scripts/prepare_inputs.py
 scripts/prepare_legacy.py
 scripts/restore_backup.py
@@ -84,6 +87,7 @@ src/CurveAlign.App/Presentation/ViewModels.cs
 src/CurveAlign.App/Properties/AssemblyInfo.cs
 src/CurveAlign.App/Startup/BootConfigurationRunner.cs
 src/CurveAlign.App/Startup/CcdTrayTask.cs
+src/CurveAlign.App/Startup/GitHubUpdateService.cs
 src/CurveAlign.App/Startup/InteractiveRestart.cs
 src/CurveAlign.App/Startup/WindowsStartupTaskManager.cs
 src/CurveAlign.App/Views/CcdSchedulerWindow.xaml
@@ -133,6 +137,8 @@ src/CurveAlign.App/Views/TuningCheckupButtonView.xaml.cs
 src/CurveAlign.App/Views/TuningCheckupSparkline.cs
 src/CurveAlign.App/Views/TuningCheckupWindow.xaml
 src/CurveAlign.App/Views/TuningCheckupWindow.xaml.cs
+src/CurveAlign.App/Views/UpdateWindow.xaml
+src/CurveAlign.App/Views/UpdateWindow.xaml.cs
 src/CurveAlign.App/Views/WindowLayout.cs
 src/CurveAlign.App/app.manifest
 src/CurveAlign.App/packages.lock.json
@@ -256,6 +262,7 @@ tests/SweetSpotPolicyTests.cs
 tests/SweetSpotProbeTests.cs
 tests/TestFmaxTests.cs
 tests/TrayTests.cs
+tests/UpdateTests.cs
 tests/VoltageFloorTests.cs
 tests/packages.lock.json
 third_party/Arca.LICENSE

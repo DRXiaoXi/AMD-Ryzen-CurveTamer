@@ -12,7 +12,7 @@ from distribution import DLL, EXE, ROOT, WINDOWS, unpack
 APP = ROOT / "src/CurveAlign.App/bin/Release/net10.0-windows/win-x64" / DLL
 EXPECTED = set("""
     main main-compact main-detailed-min main-detailed main-live main-completed
-    settings-general settings-about settings-changelog settings-history settings-backup
+    update settings-general settings-about settings-changelog settings-history settings-backup
     license notices source confirmation hardware-info result-application tuning-checkup
     tuning-checkup-narrow device-tuning-curves silicon-quality-curves error information
     completion phrase sampling co-floor sweet-spot sweet-spot-linear ccd-scheduler

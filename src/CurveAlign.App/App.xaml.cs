@@ -552,6 +552,7 @@ public partial class App : Application
         SaveScreenshot(mainWindow, Path.Combine(directory, "main-completed.png"));
         var windows = new (string Name, Func<Window> Open)[]
         {
+            ("update.png", mainWindow.OpenUpdateForScreenshot),
             ("settings-general.png", () => mainWindow.OpenSettingsForScreenshot(0)),
             ("settings-about.png", () => mainWindow.OpenSettingsForScreenshot(1)),
             ("settings-changelog.png", () => mainWindow.OpenSettingsForScreenshot(2)),

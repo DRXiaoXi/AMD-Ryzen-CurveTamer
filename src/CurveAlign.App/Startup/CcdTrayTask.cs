@@ -30,6 +30,8 @@ internal static class TrayPolicy
 
 internal interface ITrayTask
 {
+    string Name { get; }
+    Task<TrayTaskStatus> DeleteConflictingAsync();
     Task<TrayTaskStatus> QueryAsync();
     Task<TrayTaskStatus> SetEnabledAsync(bool enable);
 }
@@ -113,6 +115,26 @@ internal sealed class CcdTrayTask : ITrayTask
         }
     }
 
+    public string Name
+    {
+        get
+        {
+            using var identity = WindowsIdentity.GetCurrent();
+            return TaskName(identity.User?.Value ?? throw new InvalidOperationException());
+        }
+    }
+
+    public Task<TrayTaskStatus> DeleteConflictingAsync() => Task.Run(() => Access(null, removeConflict: true));
+
+    internal static bool DeleteVerified(string xml, string executable, string sid, string account, Action delete)
+    {
+        if (ParseXml(xml, executable, sid, account) != TrayTaskStatus.Conflict ||
+            !WindowsStartupTaskManager.OwnsAction(xml, TrayPolicy.Argument))
+            return false;
+        delete();
+        return true;
+    }
+
     public Task<TrayTaskStatus> QueryAsync() => Task.Run(() => Access(null));
     public Task<TrayTaskStatus> SetEnabledAsync(bool enable) => Task.Run(() => Access(enable));
 
@@ -128,7 +150,10 @@ internal sealed class CcdTrayTask : ITrayTask
         return ParseXml(xml, executable, sid, account);
     }
 
-    private static TrayTaskStatus Access(bool? enable)
+    internal static bool CanToggle(TrayTaskStatus status) =>
+        status is TrayTaskStatus.Missing or TrayTaskStatus.Disabled or TrayTaskStatus.Enabled;
+
+    private static TrayTaskStatus Access(bool? enable, bool removeConflict = false)
     {
         // The app is already elevated. Do not store credentials, use SYSTEM or change UAC settings.
         using var identity = WindowsIdentity.GetCurrent();
@@ -141,7 +166,13 @@ internal sealed class CcdTrayTask : ITrayTask
         TrayTaskStatus Query() => QueryTask(() => (string)folder.GetTask(name).Xml, executable, sid, identity.Name);
 
         var current = Query();
-        if (enable == null || current == TrayTaskStatus.Conflict)
+        if (removeConflict && current == TrayTaskStatus.Conflict)
+        {
+            var xml = (string)folder.GetTask(name).Xml;
+            return DeleteVerified(xml, executable, sid, identity.Name, () => folder.DeleteTask(name, 0))
+                ? Query() : TrayTaskStatus.Conflict;
+        }
+        if (enable == null || !CanToggle(current))
             return current;
         if (enable.Value)
         {

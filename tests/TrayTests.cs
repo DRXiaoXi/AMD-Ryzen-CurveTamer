@@ -14,6 +14,85 @@ namespace CurveAlign.Tests;
 
 public sealed class TrayTests
 {
+    private const string OldExe = @"D:\Old Portable\AMD-Ryzen-CurveAlign.exe";
+    private const string CurrentExe = @"C:\Program Files\CurveTamer\AMD-Ryzen-CurveAlign.exe";
+    private const string OwnerSid = "S-1-5-21-111-222-333-1001";
+
+    [Fact]
+    public async Task BootConflictRequiresExplicitRemovalAndRecheck()
+    {
+        var xml = WindowsStartupTaskManager.BuildTaskXml(OldExe);
+        var status = WindowsStartupTaskManager.InspectTasks(CurrentExe, xml, xml);
+        Assert.Throws<InvalidOperationException>(() => WindowsStartupTaskManager.RequireSafeToggle(status));
+        Assert.True(WindowsStartupTaskManager.CanRemove(status.Conflicts));
+        var deleted = new List<string>();
+        Task<bool> Delete(TaskConflict task)
+        {
+            deleted.Add(task.Name);
+            return Task.FromResult(true);
+        }
+
+        var changed = WindowsStartupTaskManager.InspectTasks(CurrentExe, null, xml);
+        Assert.False(await WindowsStartupTaskManager.DeleteVerifiedAsync(changed, status.Conflicts, Delete));
+        Assert.Empty(deleted);
+        Assert.True(await WindowsStartupTaskManager.DeleteVerifiedAsync(status, status.Conflicts, Delete));
+        Assert.Equal([WindowsStartupTaskManager.TaskName, WindowsStartupTaskManager.LegacyTask], deleted);
+        WindowsStartupTaskManager.RequireSafeToggle(WindowsStartupTaskManager.InspectTasks(CurrentExe, null, null));
+        Assert.DoesNotContain("/F", WindowsStartupTaskManager.BuildCreateArguments("task.xml"));
+    }
+
+    [Fact]
+    public async Task LegacyConflictLeavesWorkingRegistrationAlone()
+    {
+        var xml = WindowsStartupTaskManager.BuildTaskXml(CurrentExe);
+        var status = WindowsStartupTaskManager.InspectTasks(CurrentExe, xml, xml);
+        Assert.Throws<InvalidOperationException>(() => WindowsStartupTaskManager.RequireSafeToggle(status));
+        Assert.Equal(WindowsStartupTaskManager.LegacyTask, Assert.Single(status.Conflicts).Name);
+        Assert.True(await WindowsStartupTaskManager.DeleteVerifiedAsync(status, status.Conflicts,
+            task => Task.FromResult(task.Name == WindowsStartupTaskManager.LegacyTask)));
+        WindowsStartupTaskManager.RequireSafeToggle(WindowsStartupTaskManager.InspectTasks(CurrentExe, xml, null));
+    }
+
+    [Fact]
+    public async Task UnrecognizedActionBlocksTheEntireRemoval()
+    {
+        var boot = WindowsStartupTaskManager.BuildTaskXml(OldExe);
+        var tray = CcdTrayTask.BuildXml(OldExe, OwnerSid);
+        IEnumerable<string> Invalid(string xml, string argument)
+        {
+            yield return "<bad";
+            yield return xml.Replace(ProductInfo.ExecutableName, "other.exe", StringComparison.Ordinal);
+            yield return xml.Replace(argument, argument + " --other", StringComparison.Ordinal);
+            yield return xml.Replace("</Actions>", "<Exec/></Actions>", StringComparison.Ordinal);
+            yield return xml.Replace("</Exec>", "<Command>other.exe</Command></Exec>", StringComparison.Ordinal);
+        }
+
+        var calls = 0;
+        foreach (var invalid in Invalid(boot, WindowsStartupTaskManager.ApplyArgument))
+        {
+            var status = WindowsStartupTaskManager.InspectTasks(CurrentExe, boot, invalid);
+            Assert.False(WindowsStartupTaskManager.CanRemove(status.Conflicts));
+            Assert.False(await WindowsStartupTaskManager.DeleteVerifiedAsync(status, status.Conflicts,
+                _ => Task.FromResult(++calls > 0)));
+        }
+        foreach (var invalid in Invalid(tray, TrayPolicy.Argument))
+            Assert.False(CcdTrayTask.DeleteVerified(invalid, CurrentExe, OwnerSid, "", () => calls++));
+        Assert.Equal(0, calls);
+    }
+
+    [Fact]
+    public void TrayConflictCannotToggleAndOnlyMovedTaskCanBeRemoved()
+    {
+        var xml = CcdTrayTask.BuildXml(OldExe, OwnerSid);
+        var status = CcdTrayTask.ParseXml(xml, CurrentExe, OwnerSid);
+        Assert.False(CcdTrayTask.CanToggle(status));
+        var calls = 0;
+        Assert.False(CcdTrayTask.DeleteVerified(xml, OldExe, OwnerSid, "", () => calls++));
+        Assert.True(CcdTrayTask.DeleteVerified(xml, CurrentExe, OwnerSid, "", () => calls++));
+        Assert.Equal(1, calls);
+        Assert.True(CcdTrayTask.CanToggle(TrayTaskStatus.Missing));
+    }
+
     [Theory]
     [InlineData(true, true, true, false, false, true)]
     [InlineData(false, true, true, false, false, false)]

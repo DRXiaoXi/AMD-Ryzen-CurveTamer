@@ -883,6 +883,14 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             Sensors.Select(sensor => (sensor.SensorId, sensor.HardwareId, sensor.SensorName)).ToArray());
     }
 
+    internal async Task SkipUpdateAsync(string tag)
+    {
+        EnsureProductionActionsAllowed();
+        var next = _settings with { SkippedUpdateTag = tag };
+        await _settingsStore.SaveAsync(next, CancellationToken.None);
+        _settings = next;
+    }
+
     public async Task<bool> ApplySoftwareSettingsAsync(ProductSettings settings, bool importing = false)
     {
         EnsureProductionActionsAllowed();
@@ -907,6 +915,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             SmuBackend = settings.SmuBackend,
             VoltageSource = settings.VoltageSource,
             AdvancedModeEnabled = settings.AdvancedModeEnabled,
+            CheckUpdatesAtStartup = settings.CheckUpdatesAtStartup,
+            SkippedUpdateTag = _settings.SkippedUpdateTag,
             MeasureCurveSweep = settings.MeasureCurveSweep,
             EnableSweetSpotUndervoltProbe = settings.EnableSweetSpotUndervoltProbe,
         };
@@ -1316,6 +1326,40 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         AppliedConfiguration configuration, CancellationToken cancellationToken) =>
         ActivateAndCacheConfigurationAsync(configuration, cancellationToken);
 
+    internal bool CanPromptForStartup => ProductionActionsAllowed && Environment.UserInteractive &&
+        _interaction is Window { IsVisible: true };
+
+    internal async Task<bool> RemoveOldStartupTasksAsync(IReadOnlyList<TaskConflict> conflicts,
+        bool syncFailed = false)
+    {
+        EnsureProductionActionsAllowed();
+        if (!CanPromptForStartup || !WindowsStartupTaskManager.CanRemove(conflicts))
+            return false;
+        var names = string.Join(Environment.NewLine, conflicts.Select(t => t.Name));
+        var notice = syncFailed ? L["startup_sync_failed"] + Environment.NewLine + Environment.NewLine : "";
+        if (!await _interaction.ConfirmAsync(notice + L.Format("remove_startup_confirm", names), L["remove_startup"]))
+            return false;
+
+        var token = CancellationToken.None;
+        var executable = WindowsStartupTaskManager.ExecutablePath(_applicationRoot);
+        if (!await WindowsStartupTaskManager.DeleteConflictingTaskAsync(executable, conflicts, token))
+            throw new InvalidOperationException(L["remove_task_refused"]);
+        var remaining = await GetApplicationStartupTaskStatusAsync(token);
+        if (remaining.HasConflict)
+            throw new InvalidOperationException(L["remove_task_refused"]);
+        // Removing only a legacy task must not disable a healthy current registration.
+        if (!remaining.Exists)
+        {
+            var disabled = _settings with { ApplySavedConfigurationAtStartup = false, ApplyFmaxAtStartup = false };
+            await _settingsStore.SaveAsync(disabled, token);
+            _settings = disabled;
+            var store = new LastAppliedConfigurationStore(LocalPaths.Boot);
+            if (await store.LoadAsync(token) is { } snapshot)
+                await store.SaveAsync(snapshot with { BootExecutable = "" }, token);
+        }
+        return true;
+    }
+
     internal async Task<WindowsStartupTaskStatus> SetApplicationStartupEnabledAsync(
         bool enabled,
         bool applyFmaxAtStartup,
@@ -1350,7 +1394,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         var boot = new LastAppliedConfigurationStore(LocalPaths.Boot);
         var oldStatus = await GetApplicationStartupTaskStatusAsync(cancellationToken);
         // Fail before saving settings or snapshots for a different installation.
-        if (oldStatus.Exists && !oldStatus.IsOperational)
+        if (oldStatus.HasConflict)
             throw new InvalidOperationException(L["application_startup_task_mismatch"]);
         if (enabled)
         {
@@ -1430,16 +1474,20 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             : $"\n\nVerified {fields} will also update the boot snapshot.";
     }
 
+    internal sealed class StartupConflictException(string message) : InvalidOperationException(message);
+
     private async Task UpdateBootSnapshotAsync(IReadOnlyDictionary<int, int>? offsets, int? fmax, CancellationToken token)
     {
         if (!_settings.ApplySavedConfigurationAtStartup ||
             (offsets is null && !_settings.ApplyFmaxAtStartup))
             return;
+        if ((await GetApplicationStartupTaskStatusAsync(token)).HasConflict)
+            throw new StartupConflictException(L["application_startup_task_mismatch"]);
         var store = new LastAppliedConfigurationStore(LocalPaths.Boot);
         var old = await store.LoadAsync(token) ?? throw new InvalidDataException("Missing boot snapshot.");
         ValidateApplicationConfigurationCompatibility(old);
         if (!WindowsStartupTaskManager.MatchesInstallation(old.BootExecutable, _applicationRoot))
-            throw new InvalidDataException(L["application_startup_task_mismatch"]);
+            throw new InvalidDataException(L["boot_snapshot_mismatch"]);
         if (old.ApplyFmax != _settings.ApplyFmaxAtStartup || old.BootBackend != _settings.SmuBackend.ToString())
             throw new InvalidDataException("The boot settings have changed.");
         await store.SaveAsync(old with

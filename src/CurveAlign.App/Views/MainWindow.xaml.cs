@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
 using CurveAlign.App.Presentation;
+using CurveAlign.App.Startup;
 using CurveAlign.Core;
 using CurveAlign.Core.Domain;
 using CurveAlign.Infrastructure.Persistence;
@@ -80,8 +81,19 @@ public partial class MainWindow : Window, IUserInteraction, IAsyncDisposable
 
     private async void Window_Loaded(object sender, RoutedEventArgs e)
     {
-        if (!_initializationCompleted.Task.IsCompleted)
-            await InitializeMainAsync();
+        // Tray startup initializes before Show(), so it never enters this path.
+        Loaded -= Window_Loaded;
+        if (_initializationCompleted.Task.IsCompleted)
+            return;
+        await InitializeMainAsync();
+        if (!_initializationCompleted.Task.IsCompletedSuccessfully || !_viewModel.ProductionActionsAllowed ||
+            !Environment.UserInteractive || Application.Current is not global::CurveAlign.App.App || !_viewModel.Settings.CheckUpdatesAtStartup)
+            return;
+        var release = await GitHubUpdateService.CheckAsync();
+        if (release != null && IsVisible && IsEnabled && _viewModel.IsIdle &&
+            _viewModel.Settings.CheckUpdatesAtStartup &&
+            GitHubUpdateService.ShouldOffer(ProductInfo.Version, release.Tag, _viewModel.Settings.SkippedUpdateTag))
+            new UpdateWindow(this, _viewModel, release).ShowDialog();
     }
 
     private async Task InitializeMainAsync()
@@ -299,6 +311,14 @@ public partial class MainWindow : Window, IUserInteraction, IAsyncDisposable
         {
             Owner = this,
         };
+        window.Show();
+        return window;
+    }
+
+    internal UpdateWindow OpenUpdateForScreenshot()
+    {
+        var window = new UpdateWindow(this, _viewModel, new ReleaseInfo("v1.0.1",
+            GitHubUpdateService.Releases, _viewModel.L["update_no_notes"]));
         window.Show();
         return window;
     }

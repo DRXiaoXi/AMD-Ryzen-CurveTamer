@@ -12,6 +12,9 @@
         ShowInTaskbar="False"
         Loaded="Window_Loaded"
         Closing="Window_Closing">
+  <Window.Resources>
+    <BooleanToVisibilityConverter x:Key="ConflictVisibility" />
+  </Window.Resources>
   <Grid Margin="16,14">
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto" />
@@ -445,11 +448,14 @@
               <TextBlock Text="{Binding L[application_startup_fmax]}"
                          TextWrapping="Wrap" />
             </CheckBox>
-            <TextBlock Grid.Row="3"
-                       Margin="0,7,0,0"
-                       Text="{Binding StartupTaskStatusText}"
-                       TextWrapping="Wrap"
-                       Foreground="{StaticResource MutedBrush}" />
+            <StackPanel Grid.Row="3" Margin="0,7,0,0">
+              <TextBlock Text="{Binding StartupTaskStatusText}" TextWrapping="Wrap"
+                         Foreground="{StaticResource MutedBrush}" />
+              <Button Content="{Binding L[remove_startup]}" Command="{Binding RemoveStartupCommand}"
+                      Style="{StaticResource DangerButton}"
+                      Visibility="{Binding CanRemoveStartup, Converter={StaticResource ConflictVisibility}}"
+                      HorizontalAlignment="Left" Margin="0,6,0,0" />
+            </StackPanel>
           </Grid>
         </Border>
 

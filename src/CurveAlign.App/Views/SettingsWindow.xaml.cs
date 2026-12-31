@@ -7,6 +7,7 @@ using System.Windows.Controls;
 using System.Reflection;
 using System.IO;
 using CurveAlign.App.Presentation;
+using CurveAlign.App.Startup;
 using CurveAlign.Core;
 using CurveAlign.Core.Domain;
 using CurveAlign.Infrastructure.Persistence;
@@ -27,6 +28,11 @@ public partial class SettingsWindow : SmoothWindow
         _viewModel = viewModel;
         Title = viewModel.L.Language == UiLanguage.ZhCn ? "软件设置" : "Settings";
         SelectTag(LanguageCombo, viewModel.Settings.UiLanguage.ToString());
+        UpdatePanel.DataContext = viewModel.L;
+        UpdatePanel.IsEnabled = viewModel.ProductionActionsAllowed;
+        UpdateVersion.Text = viewModel.L.Format("update_current", ProductInfo.Version);
+        UpdateAuto.IsChecked = viewModel.Settings.CheckUpdatesAtStartup;
+        QuarkPage.Content = viewModel.L.Format("update_quark", GitHubUpdateService.Code);
         VersionText.Text = $"{ProductInfo.Version}";
         var chinese = viewModel.L.Language == UiLanguage.ZhCn;
         AboutSubtitle.Text = chinese
@@ -283,6 +289,7 @@ public partial class SettingsWindow : SmoothWindow
                     UiLanguage = language,
                     SmuBackend = backend,
                     VoltageSource = voltageSource,
+                    CheckUpdatesAtStartup = UpdateAuto.IsChecked == true,
                     AdvancedModeEnabled = advancedEnabled,
                     EnableSweetSpotUndervoltProbe = ProbeCheck.IsChecked == true,
                     MeasureCurveSweep =
@@ -354,6 +361,36 @@ public partial class SettingsWindow : SmoothWindow
 
     private void OpenBilibili_Click(object sender, RoutedEventArgs e) =>
         OpenLink("space.bilibili.com", "630440925");
+
+    private void Releases_Click(object sender, RoutedEventArgs e) =>
+        UpdateWindow.OpenPage(this, _viewModel.L, GitHubUpdateService.Releases);
+
+    private void Quark_Click(object sender, RoutedEventArgs e) =>
+        UpdateWindow.OpenPage(this, _viewModel.L, GitHubUpdateService.Quark);
+
+    private async void CheckNow_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_viewModel.ProductionActionsAllowed || _isSaving)
+            return;
+        CheckNow.IsEnabled = false;
+        UpdateStatus.Text = "…";
+        try
+        {
+            var release = await GitHubUpdateService.CheckAsync();
+            if (!IsVisible || _isSaving)
+                return;
+            if (release == null)
+                UpdateStatus.Text = _viewModel.L.Format("update_failure", GitHubUpdateService.Code);
+            else if (!GitHubUpdateService.ShouldOffer(ProductInfo.Version, release.Tag, null))
+                UpdateStatus.Text = _viewModel.L["update_latest"];
+            else
+            {
+                UpdateStatus.Text = "";
+                new UpdateWindow(this, _viewModel, release).ShowDialog();
+            }
+        }
+        finally { CheckNow.IsEnabled = true; }
+    }
 
     private void OpenLink(string host, string path)
     {

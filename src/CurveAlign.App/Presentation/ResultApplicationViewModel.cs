@@ -89,6 +89,10 @@ public sealed class ResultApplicationViewModel : ObservableObject, IAsyncDisposa
     private int? _editorBaseFmaxMhz;
     private string _editorBaseSummary = "—";
     private int _fmaxMhz;
+    private IReadOnlyList<TaskConflict> _startupConflicts = [];
+    private bool _startupPromptOffered;
+    public bool CanRemoveStartup => WindowsStartupTaskManager.CanRemove(_startupConflicts);
+    public bool HasStartupConflict => _startupConflicts.Count != 0;
     private bool _applyAtStartup;
     private bool _applyFmaxAtStartup;
     private bool _isWorking;
@@ -161,7 +165,11 @@ public sealed class ResultApplicationViewModel : ObservableObject, IAsyncDisposa
             host.HandleResultApplicationError);
         ToggleStartupCommand = new AsyncCommand(
             UpdateStartupTaskAsync,
-            () => ProductionActionsAllowed && !IsWorking,
+            () => ProductionActionsAllowed && !IsWorking && !HasStartupConflict,
+            host.HandleResultApplicationError);
+        RemoveStartupCommand = new AsyncCommand(
+            RemoveStartupAsync,
+            () => ProductionActionsAllowed && !IsWorking && CanRemoveStartup,
             host.HandleResultApplicationError);
     }
 
@@ -177,6 +185,7 @@ public sealed class ResultApplicationViewModel : ObservableObject, IAsyncDisposa
     public AsyncCommand ApplyFmaxCommand { get; }
     public AsyncCommand ToggleLoadCommand { get; }
     public AsyncCommand ToggleHeavyLoadCommand { get; }
+    public AsyncCommand RemoveStartupCommand { get; }
     public AsyncCommand ToggleStartupCommand { get; }
     [System.Diagnostics.CodeAnalysis.SuppressMessage(
         "Performance",
@@ -437,6 +446,11 @@ public sealed class ResultApplicationViewModel : ObservableObject, IAsyncDisposa
         try
         {
             await RefreshStartupTaskStatusAsync();
+            if (!_startupPromptOffered && CanRemoveStartup && _host.CanPromptForStartup)
+            {
+                _startupPromptOffered = true;
+                await OfferRemovalAsync(syncFailed: false);
+            }
             var candidates = await _host.LoadCompatibleResultCandidatesAsync(
                 CancellationToken.None);
             ReplaceLocalCandidates(candidates);
@@ -671,6 +685,10 @@ public sealed class ResultApplicationViewModel : ObservableObject, IAsyncDisposa
                 StatusText = L["application_apply_complete"];
             }
         }
+        catch (InvalidOperationException ex) when (ex.InnerException is MainViewModel.StartupConflictException)
+        {
+            await OfferRemovalAsync(syncFailed: true);
+        }
         finally
         {
             IsWorking = false;
@@ -690,6 +708,10 @@ public sealed class ResultApplicationViewModel : ObservableObject, IAsyncDisposa
             {
                 StatusText = L["application_fmax_complete"];
             }
+        }
+        catch (InvalidOperationException ex) when (ex.InnerException is MainViewModel.StartupConflictException)
+        {
+            await OfferRemovalAsync(syncFailed: true);
         }
         finally
         {
@@ -1206,6 +1228,33 @@ public sealed class ResultApplicationViewModel : ObservableObject, IAsyncDisposa
         }
     }
 
+    private async Task RemoveStartupAsync()
+    {
+        IsWorking = true;
+        try
+        {
+            await OfferRemovalAsync(syncFailed: false);
+        }
+        finally { IsWorking = false; }
+    }
+
+    private async Task OfferRemovalAsync(bool syncFailed)
+    {
+        if (syncFailed)
+        {
+            StatusText = L["startup_sync_failed"];
+            await RefreshStartupTaskStatusAsync();
+        }
+        if (!CanRemoveStartup || !_host.CanPromptForStartup)
+            return;
+        try
+        {
+            if (await _host.RemoveOldStartupTasksAsync(_startupConflicts, syncFailed))
+                StatusText = (syncFailed ? L["startup_sync_failed"] + " " : "") + L["old_task_removed"];
+        }
+        finally { await RefreshStartupTaskStatusAsync(); }
+    }
+
     private async Task UpdateStartupTaskAsync()
     {
         _host.EnsureProductionActionsAllowed();
@@ -1249,17 +1298,19 @@ public sealed class ResultApplicationViewModel : ObservableObject, IAsyncDisposa
 
     private void ApplyStartupTaskStatus(WindowsStartupTaskStatus status)
     {
-        ApplyAtStartup = status.IsOperational && _host.ApplySavedConfigurationAtStartup;
+        _startupConflicts = status.Conflicts;
+        RaisePropertyChanged(nameof(HasStartupConflict));
+        RaisePropertyChanged(nameof(CanRemoveStartup));
+        ApplyAtStartup = !status.HasConflict && status.IsOperational && _host.ApplySavedConfigurationAtStartup;
         ApplyFmaxAtStartup =
             ApplyAtStartup && _host.ApplyFmaxAtStartup;
         StartupTaskStatusText = L[
+            status.HasConflict ? (CanRemoveStartup ? "application_startup_task_mismatch" : "remove_task_refused") :
             !status.Exists
                 ? "application_startup_task_missing"
                 : ApplyAtStartup
                     ? "application_startup_task_ready"
-                    : status.Enabled
-                        ? "application_startup_task_mismatch"
-                        : "application_startup_task_disabled"];
+                    : "startup_inactive"];
     }
 
     private async Task LoadAsync()
@@ -1701,6 +1752,7 @@ public sealed class ResultApplicationViewModel : ObservableObject, IAsyncDisposa
         ToggleLoadCommand.RaiseCanExecuteChanged();
         ToggleHeavyLoadCommand.RaiseCanExecuteChanged();
         ToggleStartupCommand.RaiseCanExecuteChanged();
+        RemoveStartupCommand.RaiseCanExecuteChanged();
     }
 
     public async ValueTask DisposeAsync()

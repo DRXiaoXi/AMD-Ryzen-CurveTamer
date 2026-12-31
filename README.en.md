@@ -10,6 +10,8 @@ A Windows tool for per-core voltage alignment and Curve Optimizer (CO) tuning on
 - Portable ZIP [AMD-Ryzen-CurveAlign-1.0-win-x64.zip](https://github.com/DRXiaoXi/AMD-Ryzen-CurveTamer/releases/download/v1.0/AMD-Ryzen-CurveAlign-1.0-win-x64.zip)
 - Corresponding source [AMD-Ryzen-CurveAlign-1.0-source.zip](https://github.com/DRXiaoXi/AMD-Ryzen-CurveTamer/releases/download/v1.0/AMD-Ryzen-CurveAlign-1.0-source.zip)
 
+[Quark Drive mirror](https://pan.quark.cn/s/edcd7579a26a) (access code `Fhmq`). Normal startup checks GitHub for the latest release by default. Turn this off in Settings → General → Update settings. Downloads open in your browser. The app never downloads installers.
+
 [简体中文](README.md) · [Changelog](CHANGELOG.en.md) · [User guide](docs/Guide.en.md) · [CPU catalog](docs/Compatibility.md) · [Architecture (中文)](docs/Architecture.md) · [Contributing](docs/CONTRIBUTING.md)
 
 > [!WARNING]

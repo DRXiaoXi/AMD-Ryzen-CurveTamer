@@ -16,7 +16,7 @@ internal static class WindowsStartupTaskManager
         string.Equals(savedExecutable, ExecutablePath(applicationRoot), StringComparison.OrdinalIgnoreCase);
 
     internal const string TaskName = "CurveAlign Local Apply Saved Configuration";
-    private const string LegacyTask = "CurveAlign Apply Saved Configuration";
+    internal const string LegacyTask = "CurveAlign Apply Saved Configuration";
 
     internal static async Task CheckLegacyTaskAsync(CancellationToken cancellationToken)
     {
@@ -48,9 +48,79 @@ internal static class WindowsStartupTaskManager
         var query = await RunSchtasksAsync(
             ["/Query", "/TN", TaskName, "/XML"],
             cancellationToken);
-        return query.ExitCode == 0
-            ? ParseTaskXml(query.StandardOutput, executablePath)
-            : WindowsStartupTaskStatus.Missing;
+        var legacy = await RunSchtasksAsync(["/Query", "/TN", LegacyTask, "/XML"], cancellationToken);
+        return InspectTasks(executablePath, query.ExitCode == 0 ? query.StandardOutput : null,
+            legacy.ExitCode == 0 ? legacy.StandardOutput : null);
+    }
+
+    internal static WindowsStartupTaskStatus InspectTasks(string executable, string? current, string? legacy)
+    {
+        var status = current is null ? WindowsStartupTaskStatus.Missing : ParseTaskXml(current, executable);
+        var conflicts = new List<TaskConflict>();
+        if (current != null && !status.IsOperational)
+            conflicts.Add(new(TaskName, current));
+        if (legacy != null)
+            conflicts.Add(new(LegacyTask, legacy));
+        return status with { Conflicts = conflicts };
+    }
+
+    // Allow a moved installation, but never a wrapper, extra action or ambiguous definition.
+    internal static bool OwnsAction(string xml, string argument)
+    {
+        try
+        {
+            XNamespace ns = "http://schemas.microsoft.com/windows/2004/02/mit/task";
+            var root = XElement.Parse(xml);
+            var action = root.Elements(ns + "Actions").Single().Elements().Single();
+            var command = action.Elements(ns + "Command").Single();
+            var args = action.Elements(ns + "Arguments").Single();
+            var path = command.Value.Trim();
+            if (path.Length >= 2 && path[0] == '"' && path[^1] == '"')
+                path = path[1..^1];
+            return root.Name == ns + "Task" && action.Name == ns + "Exec" &&
+                !command.HasElements && !args.HasElements && !path.Contains('"') &&
+                Path.IsPathFullyQualified(path) &&
+                string.Equals(Path.GetFileName(path), ProductInfo.ExecutableName, StringComparison.OrdinalIgnoreCase) &&
+                args.Value.Trim() == argument;
+        }
+        catch (Exception ex) when (ex is System.Xml.XmlException or InvalidOperationException or ArgumentException)
+        {
+            return false;
+        }
+    }
+
+    internal static bool CanRemove(IReadOnlyList<TaskConflict> conflicts) =>
+        conflicts.Count != 0 && conflicts.All(t => (t.Name is TaskName or LegacyTask) && OwnsAction(t.Xml, ApplyArgument));
+
+    internal static async Task<bool> DeleteConflictingTaskAsync(string executable,
+        IReadOnlyList<TaskConflict> confirmed, CancellationToken token)
+    {
+        var status = await GetStatusAsync(executable, token);
+        return await DeleteVerifiedAsync(status, confirmed, async task =>
+        {
+            var check = await RunSchtasksAsync(["/Query", "/TN", task.Name, "/XML"], token);
+            if (check.ExitCode != 0 || check.StandardOutput != task.Xml)
+                return false;
+            var result = await RunSchtasksAsync(["/Delete", "/TN", task.Name, "/F"], token);
+            return result.ExitCode == 0;
+        });
+    }
+
+    internal static async Task<bool> DeleteVerifiedAsync(WindowsStartupTaskStatus status,
+        IReadOnlyList<TaskConflict> confirmed, Func<TaskConflict, Task<bool>> delete)
+    {
+        if (!status.Conflicts.SequenceEqual(confirmed) || !CanRemove(confirmed))
+            return false;
+        foreach (var task in confirmed)
+            if (!await delete(task))
+                return false;
+        return true;
+    }
+
+    internal static void RequireSafeToggle(WindowsStartupTaskStatus existing)
+    {
+        if (existing.HasConflict || (existing.Exists && !existing.IsOperational))
+            throw new InvalidOperationException("Task ownership or settings mismatch. No task was modified.");
     }
 
     internal static async Task SetEnabledAsync(
@@ -72,8 +142,7 @@ internal static class WindowsStartupTaskManager
                 executablePath);
 
         var existing = await GetStatusAsync(executablePath, cancellationToken);
-        if (existing.Exists && !existing.IsOperational)
-            throw new InvalidOperationException("Task ownership or settings mismatch. No task was modified.");
+        RequireSafeToggle(existing);
         if (enabled)
         {
             await CheckLegacyTaskAsync(cancellationToken);
@@ -514,6 +583,8 @@ internal static class WindowsStartupTaskManager
         string StandardError);
 }
 
+internal sealed record TaskConflict(string Name, string Xml);
+
 internal sealed record WindowsStartupTaskStatus(
     bool Exists,
     bool Enabled,
@@ -522,6 +593,9 @@ internal sealed record WindowsStartupTaskStatus(
     string Arguments,
     string Detail)
 {
+    internal IReadOnlyList<TaskConflict> Conflicts { get; init; } = [];
+    internal bool HasConflict => Conflicts.Count != 0;
+
     internal static WindowsStartupTaskStatus Missing { get; } = new(
         false,
         false,

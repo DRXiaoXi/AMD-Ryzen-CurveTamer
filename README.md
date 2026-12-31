@@ -10,6 +10,8 @@
 - 绿色压缩包 [AMD-Ryzen-CurveAlign-1.0-win-x64.zip](https://github.com/DRXiaoXi/AMD-Ryzen-CurveTamer/releases/download/v1.0/AMD-Ryzen-CurveAlign-1.0-win-x64.zip)
 - 对应源码包 [AMD-Ryzen-CurveAlign-1.0-source.zip](https://github.com/DRXiaoXi/AMD-Ryzen-CurveTamer/releases/download/v1.0/AMD-Ryzen-CurveAlign-1.0-source.zip)
 
+国内备用下载：[夸克网盘](https://pan.quark.cn/s/edcd7579a26a)（提取码 `Fhmq`）。常规启动时默认向 GitHub 查询最新版本，可在「软件设置 → 常规 → 更新设置」关闭。下载页由浏览器打开，程序不会下载安装包。
+
 [English README](README.en.md) · [更新日志](CHANGELOG.md) · [使用指南](docs/Guide.md) · [处理器目录](docs/Compatibility.md) · [架构说明](docs/Architecture.md) · [参与开发](docs/CONTRIBUTING.md)
 
 > [!WARNING]

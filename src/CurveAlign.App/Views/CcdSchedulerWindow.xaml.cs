@@ -79,8 +79,9 @@ public partial class CcdSchedulerWindow : SmoothWindow
 
     private void SetStartupStatus(TrayTaskStatus status)
     {
+        RemoveTrayTask.Visibility = status == TrayTaskStatus.Conflict ? Visibility.Visible : Visibility.Collapsed;
         StartupCheck.IsChecked = status == TrayTaskStatus.Enabled;
-        StartupCheck.IsEnabled = status is not (TrayTaskStatus.Conflict or TrayTaskStatus.Error);
+        StartupCheck.IsEnabled = CcdTrayTask.CanToggle(status);
         StartupStatus.Text = _l[status switch
         {
             TrayTaskStatus.Enabled => "tray_enabled",
@@ -100,6 +101,34 @@ public partial class CcdSchedulerWindow : SmoothWindow
         try { SetStartupStatus(await _task.QueryAsync()); }
         catch (Exception) { SetStartupStatus(TrayTaskStatus.Error); }
         finally { _checkingTask = false; }
+    }
+
+    private async void RemoveTrayClick(object sender, RoutedEventArgs e)
+    {
+        if (_task is null || _owner.IsScreenshotMode || _saving || _checkingTask)
+            return;
+        _saving = true;
+        Body.IsEnabled = false;
+        try
+        {
+            if (MessageBox.Show(this, _l.Format("remove_tray_confirm", _task.Name), _l["remove_tray"],
+                    MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+                return;
+            var status = await _task.DeleteConflictingAsync();
+            SetStartupStatus(status);
+            if (status == TrayTaskStatus.Conflict)
+                MessageBox.Show(this, _l["remove_task_refused"], _l["remove_tray"],
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+            else if (status == TrayTaskStatus.Missing)
+                State.Text = _l["old_task_removed"];
+        }
+        catch (Exception)
+        {
+            State.Text = _l["tray_failed"];
+            try { SetStartupStatus(await _task.QueryAsync()); }
+            catch (Exception) { SetStartupStatus(TrayTaskStatus.Error); }
+        }
+        finally { Body.IsEnabled = true; _saving = false; }
     }
 
     private async void StartupClick(object sender, RoutedEventArgs e)

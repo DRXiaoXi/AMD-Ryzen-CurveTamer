@@ -102,6 +102,10 @@ public sealed record SchedulerSettings
 
 public sealed record ProductSettings
 {
+    [JsonPropertyName("check_updates_at_startup")]
+    public bool CheckUpdatesAtStartup { get; init; } = true;
+    [JsonPropertyName("skipped_update_tag")]
+    public string SkippedUpdateTag { get; init; } = "";
     [JsonPropertyName("ccd_scheduler")]
     public SchedulerSettings CcdScheduler { get; init; } = new();
     [JsonPropertyName("selected_sensor_id")]

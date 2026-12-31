@@ -115,6 +115,8 @@
         <WrapPanel>
           <CheckBox x:Name="StartupCheck" IsEnabled="False" Click="StartupClick"
                     Content="{Binding [tray_start]}" VerticalAlignment="Center"/>
+          <Button x:Name="RemoveTrayTask" Style="{StaticResource DangerButton}" Visibility="Collapsed" Margin="12,0,0,0"
+                  Content="{Binding [remove_tray]}" Click="RemoveTrayClick"/>
           <TextBlock x:Name="StartupStatus" Margin="14,0,0,0" VerticalAlignment="Center"
                      Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"/>
         </WrapPanel>

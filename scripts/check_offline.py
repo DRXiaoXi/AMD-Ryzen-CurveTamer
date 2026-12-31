@@ -39,6 +39,27 @@ def check_data(data, name):
             raise ValueError(f"Review {word!r} in {name}")
 
 
+UPDATE_SERVICE = ROOT / "src/CurveAlign.App/Startup/GitHubUpdateService.cs"
+UPDATE_LINKS = {
+    b"Latest": b"https://api.github.com/repos/DRXiaoXi/AMD-Ryzen-CurveTamer/releases/latest",
+    b"Releases": b"https://github.com/DRXiaoXi/AMD-Ryzen-CurveTamer/releases",
+    b"Quark": b"https://pan.quark.cn/s/edcd7579a26a",
+}
+
+
+def check_update_service(data):
+    for name, url in UPDATE_LINKS.items():
+        declaration = b'const string ' + name + b' = "' + url + b'";'
+        require(data.count(declaration) == 1, "Unexpected update endpoint")
+        data = data.replace(declaration, b"")
+    require(data.count(b"client.GetAsync(Latest)") == 1 and b"AllowAutoRedirect = false" in data and
+            data.count(b"new HttpClient(") == 1 and
+            re.findall(rb'\bclient\.(\w+)', data) == [b"DefaultRequestHeaders", b"GetAsync"],
+            "Only the fixed GitHub GET is allowed")
+    return data.replace(b"using System.Net.Http;", b"").replace(
+        b"new HttpClient(new HttpClientHandler", b"")
+
+
 def source_check():
     project = (ROOT / "src/CurveAlign.App/CurveAlign.App.csproj").read_text(encoding="utf-8")
     product = (ROOT / "src/CurveAlign.Core/ProductInfo.cs").read_text(encoding="utf-8")
@@ -56,6 +77,8 @@ def source_check():
             if file.suffix not in {".cs", ".csproj", ".xaml", ".manifest", ".json"}:
                 continue
             data = file.read_bytes()
+            if file == UPDATE_SERVICE:
+                data = check_update_service(data)
             check_data(data, file.relative_to(ROOT))
             if file.name == "SensorService.cs" and not re.search(rb"IsNetworkEnabled\s*=\s*false\b", data):
                 raise ValueError("Sensor network monitoring must stay disabled")
@@ -143,7 +166,13 @@ def package_check(exe):
         check_framework(groups[area], exe_name)
         for name, data in groups[area].items():
             if name.startswith((APP_ID, "CurveAlign")) and name.endswith(".dll"):
-                check_data(app[:offset] + app[end+22:] if name == DLL else data, name)
+                if name == DLL:
+                    # Only the desktop references the service. Remove exact CLR metadata
+                    # identifiers after checking the source file, never whole namespaces.
+                    data = app[:offset] + app[end+22:]
+                    for symbol in (b"System.Net.Http", b"System.Net.Http.Headers", b"HttpClient", b"HttpClientHandler"):
+                        data = data.replace(b"\0" + symbol + b"\0", b"\0")
+                check_data(data, name)
             require(not name.lower().endswith(".sys") and not name.lower().startswith(("inpout", "winio", "winring", "mono")),
                     f"Excluded file {name}")
     zen = groups[CLI]["ZenStates-Core.dll"].lower()
