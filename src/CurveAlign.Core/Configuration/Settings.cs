@@ -28,7 +28,7 @@ public static class ProductLimits
 
 public sealed record AlgorithmSettings
 {
-    public int MinimumOffset { get; init; } = -30;
+    public int MinimumOffset { get; init; } = SamplingProfiles.CoFloor(CoFloorPreset.Low);
     public int MaximumOffset { get; init; }
     public int OffsetStep { get; init; } = -1;
     public double VoltageToleranceV { get; init; } = 0.003;
@@ -73,8 +73,37 @@ public sealed record SamplingSettings
     }
 }
 
+public enum ScheduleRole { Default, Game, Launcher }
+public enum GameCcdChoice { Automatic, Ccd0, Ccd1 }
+public enum GameLockMode { Hard, Soft }
+
+public sealed record ProcessRule(string Executable, ScheduleRole Role,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    GameLockMode? LockMode = null);
+
+public sealed record SchedulerSettings
+{
+    public bool Enabled { get; init; }
+    public GameCcdChoice GameCcd { get; init; }
+    public GameLockMode LockMode { get; init; }
+    public IReadOnlyList<ProcessRule> Rules { get; init; } = [];
+
+    public void Validate()
+    {
+        if (!Enum.IsDefined(GameCcd) || !Enum.IsDefined(LockMode) || Rules is null ||
+            Rules.Any(r => r is null || r.Role is not (ScheduleRole.Game or ScheduleRole.Launcher) ||
+                (r.LockMode is { } mode && !Enum.IsDefined(mode)) ||
+                string.IsNullOrWhiteSpace(r.Executable) || r.Executable.Contains('\0') ||
+                !r.Executable.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) ||
+            Rules.Select(r => r.Executable).Distinct(StringComparer.OrdinalIgnoreCase).Count() != Rules.Count)
+            throw new ArgumentException("Invalid CCD scheduling settings.");
+    }
+}
+
 public sealed record ProductSettings
 {
+    [JsonPropertyName("ccd_scheduler")]
+    public SchedulerSettings CcdScheduler { get; init; } = new();
     [JsonPropertyName("selected_sensor_id")]
     public string SelectedSensorId { get; init; } = "";
     [JsonPropertyName("selected_hardware_id")]
@@ -105,12 +134,14 @@ public sealed record ProductSettings
     public bool ApplyFmaxAtStartup { get; init; }
     [JsonPropertyName("measure_curve_sweep")]
     public bool MeasureCurveSweep { get; init; }
+    [JsonPropertyName("enable_sweet_spot_undervolt_probe")]
+    public bool EnableSweetSpotUndervoltProbe { get; init; } = true;
     [JsonPropertyName("enable_voltage_limit_test")]
     public bool EnableVoltageLimitTest { get; init; }
     [JsonPropertyName("co_floor_preset")]
-    public CoFloorPreset CoFloorPreset { get; init; } = CoFloorPreset.Medium;
+    public CoFloorPreset CoFloorPreset { get; init; } = CoFloorPreset.Low;
     [JsonPropertyName("minimum_co_offset")]
-    public int MinimumCoOffset { get; init; } = -40;
+    public int MinimumCoOffset { get; init; } = SamplingProfiles.CoFloor(CoFloorPreset.Low);
     [JsonPropertyName("smu_backend")]
     public SmuBackendKind SmuBackend { get; init; } = SmuBackendKind.Arca;
     [JsonPropertyName("voltage_source")]
@@ -121,6 +152,8 @@ public sealed record ProductSettings
     public bool AdvancedModeEnabled { get; init; }
     public void Validate()
     {
+        ArgumentNullException.ThrowIfNull(CcdScheduler);
+        CcdScheduler.Validate();
         if (SelectedSensorId is null ||
             SelectedHardwareId is null ||
             SelectedSensorName is null ||
@@ -210,11 +243,21 @@ public static class SamplingProfiles
         };
     }
 
+    // Older settings also store the numeric floor. Only Custom owns that value.
+    public static ProductSettings NormalizeCoFloor(ProductSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        if (settings.CoFloorPreset == CoFloorPreset.Custom)
+            return settings;
+        int floor = CoFloor(settings.CoFloorPreset);
+        return settings.MinimumCoOffset == floor ? settings : settings with { MinimumCoOffset = floor };
+    }
+
     public static int CoFloor(CoFloorPreset preset) => preset switch
     {
-        CoFloorPreset.Low => -30,
-        CoFloorPreset.Medium => -40,
-        CoFloorPreset.High => -50,
+        CoFloorPreset.Low => -20,
+        CoFloorPreset.Medium => -30,
+        CoFloorPreset.High => -40,
         _ => throw new ArgumentException("Custom CO floor is stored directly."),
     };
 }

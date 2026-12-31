@@ -12,6 +12,7 @@ using CurveAlign.Core.Application;
 using CurveAlign.Core.Configuration;
 using CurveAlign.Core.Domain;
 using CurveAlign.App.Startup;
+using CurveAlign.Infrastructure.Execution;
 using CurveAlign.Infrastructure.Logging;
 using CurveAlign.Infrastructure.Persistence;
 using CurveAlign.Infrastructure.Sensors;
@@ -69,11 +70,11 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     private readonly Dictionary<int, List<string>> _profileHeadersByCcd = [];
     private SensorOption? _selectedSensor;
     private SamplingPreset _selectedSamplingPreset = SamplingPreset.Fast;
-    private CoFloorPreset _selectedCoFloorPreset = CoFloorPreset.Medium;
+    private CoFloorPreset _selectedCoFloorPreset = CoFloorPreset.Low;
     private bool _useInternalWorkload = true;
     private bool _useMeasuredRanking;
     private bool _enableVoltageLimitTest;
-    private int _minimumCoOffset = -40;
+    private int _minimumCoOffset = SamplingProfiles.CoFloor(CoFloorPreset.Low);
     private int _selectedFmaxMhz = 5225;
     private int? _detectedFmaxMhz;
     private int _applicationDefaultFmaxMhz = 5225;
@@ -82,6 +83,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     private string? _detectedLegacyBackendVersion;
     private bool _fmaxAvailable;
     private string _phaseText = "—";
+    private bool _hasTerminalPhase;
     private string _currentCoreText = "—";
     private string _currentCoText = "—";
     private string _currentVoltageText = "—";
@@ -175,7 +177,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     }
     public string ProductSubtitle => L["subtitle"];
     public string CompactStatusText =>
-        IsBusy || IsInitializing ? PhaseText : SmuStatus;
+        IsBusy || IsInitializing || _hasTerminalPhase ? PhaseText : SmuStatus;
     public bool IsScreenshotMode { get; }
     internal bool SettingsLoadFailed { get; private set; }
     internal bool ProductionActionsAllowed =>
@@ -394,6 +396,50 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                 RaisePropertyChanged(nameof(MainFmaxText));
         }
     }
+    private string _testFmaxInput = "";
+    private bool _automaticFmax;
+    public bool AutomaticFmax
+    {
+        get => _automaticFmax && ApplicationFmaxAvailable;
+        set
+        {
+            if (CanChooseFmax && SetProperty(ref _automaticFmax, value))
+                RaisePropertyChanged(nameof(CanEditTestFmax));
+        }
+    }
+    public bool CanEditTestFmax => CanChooseFmax && !AutomaticFmax;
+    public bool CanChooseFmax => IsIdle && HardwareApplicationEnvironmentReady() &&
+        FmaxAvailable && ApplicationFmaxAvailable && _cpuProfile is { Matched: true };
+
+    public string TestFmaxInput
+    {
+        get => _testFmaxInput;
+        set
+        {
+            if (CanEditTestFmax)
+                SetProperty(ref _testFmaxInput, value);
+        }
+    }
+
+    internal void AdjustTestFmax(int direction)
+    {
+        if (!CanEditTestFmax)
+            return;
+        if (direction == 0 || !int.TryParse(TestFmaxInput, NumberStyles.None,
+                CultureInfo.InvariantCulture, out var current) || current > ProductLimits.MaximumFmaxMhz)
+            current = SelectedFmaxMhz;
+        const int step = ProductLimits.FmaxStepMhz;
+        var lower = current - current % step;
+        var adjusted = direction switch
+        {
+            > 0 => lower + step,
+            < 0 => lower == current ? lower - step : lower,
+            _ => SelectedFmaxMhz,
+        };
+        TestFmaxInput = Math.Clamp(adjusted, ProductLimits.MinimumFmaxMhz,
+            ProductLimits.MaximumFmaxMhz).ToString(CultureInfo.InvariantCulture);
+    }
+
     public string MainFmaxText => FmaxAvailable
         ? $"{SelectedFmaxMhz.ToString(CultureInfo.CurrentCulture)} MHz"
         : "—";
@@ -862,6 +908,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             VoltageSource = settings.VoltageSource,
             AdvancedModeEnabled = settings.AdvancedModeEnabled,
             MeasureCurveSweep = settings.MeasureCurveSweep,
+            EnableSweetSpotUndervoltProbe = settings.EnableSweetSpotUndervoltProbe,
         };
         if (importing && File.Exists(LocalPaths.Settings))
             File.Copy(LocalPaths.Settings, LocalPaths.Settings + ".before-import", overwrite: true);
@@ -1902,9 +1949,11 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             IsInitializing = true;
         try
         {
+            SetSessionState("detecting");
             SmuStatus = L["detecting"];
             await Task.Yield();
             await DetectEnvironmentCoreAsync();
+            UpdateSchedulingTopology();
             if (showFailure &&
                 !HardwareEnvironmentReady(requireComponents: true))
             {
@@ -1917,6 +1966,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         }
         finally
         {
+            SetSessionState("idle");
             if (ownsOperationState)
                 IsInitializing = false;
         }
@@ -2389,6 +2439,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     private void SetStandardFmax(int fmaxMhz)
     {
         HardwareSafety.ValidateFmax(fmaxMhz);
+        if (!FmaxAvailable || SelectedFmaxMhz != fmaxMhz)
+            SetProperty(ref _testFmaxInput, fmaxMhz.ToString(CultureInfo.InvariantCulture), nameof(TestFmaxInput));
         SelectedFmaxMhz = fmaxMhz;
         UpdateApplicationDefaultFmax(fmaxMhz);
         FmaxAvailable = true;
@@ -2410,6 +2462,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     internal void MarkFmaxCatalogUnavailable()
     {
         SetDetectedFmax(null);
+        SetProperty(ref _testFmaxInput, "", nameof(TestFmaxInput));
         FmaxAvailable = false;
         _applicationFmaxAvailable = false;
     }
@@ -2648,6 +2701,19 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         _ = _interaction.ShowInformationAsync(L["ranking_valid"], L["core_ranking"]);
     }
 
+    internal string CalculationWarning(int test, int original) =>
+        (AutomaticFmax
+            ? _settings.EnableSweetSpotUndervoltProbe
+                ? L.Format("probe_confirm", SelectedFmaxMhz, original, SweetSpotPolicy.ProbeOffset(MinimumCoOffset))
+                : L.Format("sweet_confirm", SelectedFmaxMhz, original)
+            : L.Format("test_fmax_confirm", test, test - SelectedFmaxMhz,
+                test == SelectedFmaxMhz ? SelectedFmaxMhz : original, original))
+        + Environment.NewLine + L["start_warning"];
+
+    internal string SweepDescription(int test, int windows, double minutes) =>
+        AutomaticFmax ? L.Format("sweet_extra", windows, minutes) : L.Format("test_fmax_sweep", test - CurveGrid.CurveRadiusMhz, test + CurveGrid.CurveRadiusMhz,
+            windows, minutes) + (test == SelectedFmaxMhz ? "" : L["test_fmax_history"]);
+
     private async Task StartAlignmentAsync()
     {
         LocalHistory.RequireClear();
@@ -2656,6 +2722,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             await BeginHardwareOperationAsync(CancellationToken.None);
         SensorOption selectedSensor;
         bool measureCurves;
+        int? targetFmax;
+        int confirmedOriginal;
         bool rankingWasEmpty;
         IReadOnlyList<int> ranking;
         IsInitializing = true;
@@ -2714,12 +2782,21 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             var windows = 136 * ccdTopology.CcdCount;
             var collected = CollectSettings();
             var minutes = Math.Ceiling(windows * collected.SampleWindowSeconds / 60d);
-            var choice = await _interaction.ConfirmCalculationAsync(L["start_warning"], L["run_confirm_title"],
-                collected.MeasureCurveSweep, L.Language == UiLanguage.ZhCn
-                    ? $"本次追加曲线测量（{windows} 个窗口，仅采样约 {minutes} 分钟，另需等待稳定和切换频率）。取消勾选仍保留对齐和已有曲线。"
-                    : $"Measure curves for this run ({windows} windows, ~{minutes} min of sampling plus settling and switching). Uncheck to skip the sweep and keep existing curves.");
+            targetFmax = ReadTestFmax();
+            var test = targetFmax ?? SelectedFmaxMhz;
+            var preview = new RyzenSmuCliBackend(ArcaSmuPath,
+                _smuCoreTopology ?? throw new InvalidOperationException(L["hardware_requirements"]),
+                hardwareWritesEnabled: false, legacyOutput: false, dotnetRoot: _dotnetRoot);
+            await preview.ValidateTopologyAsync(CancellationToken.None);
+            confirmedOriginal = HardwareSafety.ValidateFmax(await preview.GetFmaxAsync(CancellationToken.None));
+            var warning = CalculationWarning(test, confirmedOriginal);
+            var choice = await _interaction.ConfirmCalculationAsync(warning, L["run_confirm_title"],
+                collected.MeasureCurveSweep, SweepDescription(test, windows, minutes));
             if (choice is not bool selection)
                 return;
+            if (selection && (test - CurveGrid.CurveRadiusMhz < ProductLimits.MinimumFmaxMhz ||
+                              test + CurveGrid.CurveRadiusMhz > ProductLimits.MaximumFmaxMhz))
+                throw new InvalidOperationException(L["test_fmax_sweep_invalid"]);
             measureCurves = selection;
         }
         finally
@@ -2727,7 +2804,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             IsInitializing = false;
         }
 
-        ResetRunState(ranking, rankingWasEmpty);
+        ResetRunState(ranking, rankingWasEmpty, targetFmax ?? SelectedFmaxMhz);
         IsBusy = true;
         _sessionCancellation = new CancellationTokenSource();
         var output = Path.Combine(
@@ -2756,12 +2833,15 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                 ranking,
                 selectedSensor,
                 mode,
+                targetFmax,
+                confirmedOriginal,
                 _sessionCancellation.Token);
             ApplyCompletedSession(result);
+            UpdateSchedulingTopology();
             var fmaxSuffix = result.RestoredFmaxMhz is int verified
                 ? L.Format("fmax_restored_suffix", verified)
                 : "";
-            var payload = ConfigurationPayload(effectiveSettings, rankingWasEmpty);
+            var payload = ConfigurationPayload(effectiveSettings, rankingWasEmpty, result.SweetSpot?.SelectedFmaxMhz ?? targetFmax);
             ReportPaths paths;
             try
             {
@@ -2793,8 +2873,26 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                 BuildSessionCompletionMessage(result, cancelled, fmaxSuffix, L),
                 ProductInfo.DisplayName);
         }
+        catch (SweetSpotCancelledException)
+        {
+            SetSessionState("sweet_stopped");
+            LightLoadText = L["stopped"];
+        }
+        catch (OperationCanceledException) when (_sessionCancellation?.IsCancellationRequested == true)
+        {
+            SetSessionState("cancelled");
+            LightLoadText = L["stopped"];
+        }
+        catch (CalculationAbortedException error) when (AutomaticFmax)
+        {
+            SetSessionState("failed");
+            throw new InvalidOperationException(L[error.ReasonCode is
+                "sweet_spot_insufficient_points" or "sweet_spot_no_common_frequency"
+                ? "sweet_insufficient" : "sweet_readback"], error);
+        }
         catch (Exception exception)
         {
+            SetSessionState(exception is CalculationRecoveryException ? "restore_failed" : "failed");
             if (_logger is not null)
             {
                 try
@@ -2813,6 +2911,11 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                 {
                     loggerError = logException;
                 }
+            }
+            if (AutomaticFmax && exception is InvalidDataException &&
+                exception.Message.StartsWith("fmax_readback_mismatch:", StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException(L["sweet_readback"], exception);
             }
             throw;
         }
@@ -2964,7 +3067,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         switch (message.Name)
         {
             case "state_changed":
-                PhaseText = TranslateState(String("state"));
+                SetSessionState(String("state"));
                 break;
             case "core_started":
                 CurrentCoreText = L.Language == UiLanguage.ZhCn
@@ -3326,13 +3429,14 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         {
             var row = CoreRows[index];
             row.SetProfile(headers[0], index == 0 ? 0 : -Math.Min(index * 4 + 2, 40));
-            row.SetProfile(headers[1], -Math.Min(index * 4 + 6, 40));
-            row.SetProfile(headers[2], -Math.Min(index * 4 + 11, 40));
-            row.Status = L["matched"];
+            int prior = -Math.Min(index * 4 + 6, 40);
+            row.SetProfile(headers[1], prior);
+            row.SetProfile(headers[2], index == 0 ? prior : -Math.Min(index * 4 + 11, 40));
+            row.Status = L[index == 0 ? "voltage_floor_reached" : "matched"];
         }
-        PhaseText = L["completed"];
+        SetSessionState("completed");
         Progress = 100;
-        ResultStatusVisible = false;
+        ResultStatusVisible = true;
     }
 
     private void EnsureScreenshotPreviewMode()
@@ -3367,7 +3471,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
     private void ApplyCompletedSession(AlignmentSessionResult session)
     {
-        PhaseText = session.Status == "cancelled" ? L["stopped"] : L["completed"];
+        SetSessionState(session.Status == "cancelled" ? "cancelled" : "completed");
         CurrentCoreText = L["all"];
         CurrentCoText = "—";
         Progress = 100;
@@ -3393,7 +3497,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         foreach (var profile in session.VoltageProfiles)
             AddProfile(profile);
         SortRows();
-        ResultStatusVisible = false;
+        ResultStatusVisible = session.VoltageProfiles.Any(profile =>
+            profile.Results.Any(result => result.Status == MatchStatus.VoltageFloorReached));
     }
 
     private void ApplyRestoredOffsets(IReadOnlyDictionary<int, int> offsets)
@@ -3415,8 +3520,11 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         var header = $"{profile.TargetVoltageV:F4}V";
         RegisterProfileHeader(profile.CcdId, header);
         foreach (var result in profile.Results)
-            CoreRows.First(row => row.CoreId == result.PhysicalCoreId)
-                .SetProfile(header, result.Offset);
+        {
+            var row = CoreRows.First(item => item.CoreId == result.PhysicalCoreId);
+            row.SetProfile(header, result.Offset);
+            row.Status = TranslateStatus(MatchStatusValues.ToWireValue(result.Status));
+        }
     }
 
     private void RegisterProfileHeader(int ccdId, string header)
@@ -3544,7 +3652,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
     private Dictionary<string, object?> ConfigurationPayload(
         ProductSettings settings,
-        bool automaticRanking)
+        bool automaticRanking,
+        int? targetFmax)
     {
         return new Dictionary<string, object?>
         {
@@ -3554,7 +3663,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             ["fmax_hardware_available"] = _applicationFmaxAvailable,
             ["catalog_standard_fmax_available"] = FmaxAvailable,
             ["catalog_standard_fmax_mhz"] = _cpuProfile?.FmaxMhz,
-            ["client_requested_fmax_mhz"] = null,
+            ["client_requested_fmax_mhz"] = targetFmax,
             ["ccd_count"] = _ccdTopology?.CcdCount,
             ["core_to_ccd"] = _ccdTopology?.PhysicalCoreToCcd,
             ["input_core_ranking"] = settings.CoreRanking,
@@ -3654,7 +3763,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         SortRows();
     }
 
-    private void ResetRunState(IReadOnlyList<int> ranking, bool rankingPendingMeasurement)
+    private void ResetRunState(IReadOnlyList<int> ranking, bool rankingPendingMeasurement, int testFmax)
     {
         ResetProfileState();
         ResultStatusVisible = true;
@@ -3681,7 +3790,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             row.Status = L["waiting"];
             row.Profiles.Clear();
         }
-        PhaseText = L["running"];
+        SetSessionState("running");
         CurrentCoreText = "—";
         CurrentCoText = "—";
         CurrentVoltageText = "—";
@@ -3689,7 +3798,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         VoltageDeltaText = "—";
         SampleProgressText = "0%";
         LightLoadText = L["running"];
-        TestFmaxText = $"{SelectedFmaxMhz} MHz";
+        TestFmaxText = $"{testFmax} MHz";
         Progress = 0;
         SortRows();
     }
@@ -3773,9 +3882,16 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         RaisePropertyChanged(nameof(SearchSummary));
     }
 
+    private void SetSessionState(string state)
+    {
+        // Track the outcome by state code, independent of the active language.
+        _hasTerminalPhase = state is "completed" or "cancelled" or "sweet_stopped" or "failed" or "restore_failed";
+        PhaseText = TranslateState(state);
+    }
+
     private string TranslateState(string state) => state switch
     {
-        "idle" => L["idle"],
+        "idle" or "detecting" or "running" or "sweet_stopped" or "restore_failed" => L[state],
         "preflight" => L.Language == UiLanguage.ZhCn ? "运行前检查" : "Preflight checks",
         "saving_initial_state" => L.Language == UiLanguage.ZhCn ? "读取当前设置" : "Reading current settings",
         "resetting_to_zero" => L.Language == UiLanguage.ZhCn ? "全部核心归零" : "Resetting all cores to zero",
@@ -3802,7 +3918,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     };
 
     private string TranslateStatus(string status) =>
-        status is "matched" or "nearest_match" or "limit_reached" or
+        status is "matched" or "nearest_match" or "limit_reached" or "voltage_floor_reached" or
             "measurement_unstable" or "sensor_failure" or "cancelled" or "failed"
             ? L[status]
             : status.Replace('_', ' ');
@@ -4117,6 +4233,9 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
     private void RaiseCommandStates()
     {
+        RaisePropertyChanged(nameof(CanChooseFmax));
+        RaisePropertyChanged(nameof(AutomaticFmax));
+        RaisePropertyChanged(nameof(CanEditTestFmax));
         DetectCommand.RaiseCanExecuteChanged();
         RefreshSensorsCommand.RaiseCanExecuteChanged();
         ValidateRankingCommand.RaiseCanExecuteChanged();
@@ -4130,6 +4249,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        Scheduling?.Dispose();
         _sessionCancellation?.Cancel();
         _stopwatchTimer?.Dispose();
         await DrainTuningCheckupSessionAsync();

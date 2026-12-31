@@ -10,6 +10,7 @@ public enum MatchStatus
     SensorFailure,
     Cancelled,
     Failed,
+    VoltageFloorReached,
 }
 
 public enum SessionState

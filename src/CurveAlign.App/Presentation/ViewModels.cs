@@ -104,6 +104,7 @@ public sealed class CoreResultRow : ObservableObject
 public interface IUserInteraction
 {
     Task<bool> ConfirmAsync(string message, string title, CancellationToken cancellationToken = default);
+    Task<int?> SelectSweetSpotAsync(CurveAlign.Calculation.Engine.AwaitSweetSpotDecision decision, CancellationToken token);
     Task<bool?> NextProfileAsync(string message, string title, CancellationToken token);
     Task<bool?> ConfirmCalculationAsync(string message, string title, bool measure, string description);
     Task<bool> RequirePhraseAsync(string prompt, string phrase, string title);

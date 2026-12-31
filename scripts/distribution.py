@@ -12,7 +12,7 @@ import zipfile
 
 from prepare_inputs import ROOT, SPEC, digest
 
-VERSION = "1.0.1"
+VERSION = "1.0"
 APP_ID = "AMD-Ryzen-CurveAlign"
 EXE = APP_ID + ".exe"
 DLL = APP_ID + ".dll"

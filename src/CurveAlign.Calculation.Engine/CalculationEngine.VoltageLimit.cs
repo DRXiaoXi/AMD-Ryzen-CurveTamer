@@ -3,6 +3,10 @@ namespace CurveAlign.Calculation.Engine;
 
 public sealed partial class CalculationEngine
 {
+    private const string VoltageFloorReached = "voltage_floor_reached";
+    private const int VoltageFloorWindow = 5;
+    private const int MinimumVoltageDropMicrovolts = 1_000;
+
     private CalculationTransition IssueVoltageLimitAlignedStart(EngineState state)
     {
         var limit = state.VoltageLimit ?? throw new InvalidOperationException();
@@ -112,18 +116,16 @@ public sealed partial class CalculationEngine
             var core = ranking[limit.SearchCoreIndex];
             var previous = limit.PreviousProfiles[ccdId].Results.Single(
                 result => result.PhysicalCoreId == core.PhysicalCoreId);
-            if (previous.Offset <= state.Request.Settings.MinimumOffset)
+            // Later rounds at the same FMax only need to search the remaining cores.
+            if (previous.Offset <= state.Request.Settings.MinimumOffset || previous.Status == VoltageFloorReached)
             {
-                var previousVoltage = limit.RoundNumber == 0
-                    ? limit.StartingVoltages[core.PhysicalCoreId]
-                    : previous.MeasuredMicrovolts;
                 profile.Results.Add(new VoltageProfileCoreState
                 {
                     PhysicalCoreId = core.PhysicalCoreId,
                     Offset = previous.Offset,
-                    MeasuredMicrovolts = previousVoltage,
+                    MeasuredMicrovolts = RoundStartVoltage(limit, ccdId, core.PhysicalCoreId),
                     TargetMicrovolts = limit.TargetsMicrovolts[ccdId],
-                    Status = "limit_reached",
+                    Status = previous.Status == VoltageFloorReached ? VoltageFloorReached : "limit_reached",
                     Measurements = [],
                 });
                 limit.InheritedStart = previous.Offset;
@@ -173,11 +175,7 @@ public sealed partial class CalculationEngine
             search.CandidateIndex = 0;
             search.InheritedShortcut = false;
             search.PreviousOffset = search.FallbackOffset;
-            var previous = limit.PreviousProfiles[search.CcdId].Results.Single(
-                result => result.PhysicalCoreId == search.PhysicalCoreId);
-            search.PriorVoltage = limit.RoundNumber == 0
-                ? limit.StartingVoltages[search.PhysicalCoreId]
-                : previous.MeasuredMicrovolts;
+            search.PriorVoltage = RoundStartVoltage(limit, search.CcdId, search.PhysicalCoreId);
             search.SelectedOffset = search.FallbackOffset;
             search.SelectedVoltage = search.PriorVoltage;
             return;
@@ -206,6 +204,10 @@ public sealed partial class CalculationEngine
                 search.SelectedVoltage = voltage;
             }
             search.SelectedStatus = "nearest_match";
+            selected = true;
+        }
+        else if (TrySelectVoltageFloor(limit, search))
+        {
             selected = true;
         }
         else
@@ -238,6 +240,35 @@ public sealed partial class CalculationEngine
         limit.SearchCoreIndex++;
     }
 
+    private static double? RoundStartVoltage(VoltageLimitState limit, int ccdId, int coreId) =>
+        limit.RoundNumber == 0
+            ? limit.StartingVoltages[coreId]
+            : limit.PreviousProfiles[ccdId].Results.Single(r => r.PhysicalCoreId == coreId).MeasuredMicrovolts;
+
+    private static bool TrySelectVoltageFloor(VoltageLimitState limit, VoltageProfileSearchState search)
+    {
+        // CandidateIndex resets after a rejected inherited jump. Keep that sample in the
+        // report, but never count it toward the five consecutive measurements.
+        if (search.CandidateIndex < VoltageFloorWindow)
+            return false;
+        var samples = search.Measurements;
+        var first = samples[^VoltageFloorWindow];
+        var current = samples[^1];
+        if (first.RepresentativeMicrovolts - current.RepresentativeMicrovolts >= MinimumVoltageDropMicrovolts)
+            return false;
+        for (int i = samples.Count - VoltageFloorWindow + 1; i < samples.Count; i++)
+            if (samples[i].Offset != samples[i - 1].Offset - 1)
+                return false;
+
+        // PriorVoltage tracks the last step, not the original voltage of this round.
+        var start = RoundStartVoltage(limit, search.CcdId, search.PhysicalCoreId);
+        bool noGain = start - current.RepresentativeMicrovolts < MinimumVoltageDropMicrovolts;
+        search.SelectedOffset = noGain ? search.FallbackOffset : first.Offset;
+        search.SelectedVoltage = noGain ? start : first.RepresentativeMicrovolts;
+        search.SelectedStatus = VoltageFloorReached;
+        return true;
+    }
+
     private static VoltageProfileSearchState CreateVoltageProfileSearch(
         EngineState state,
         CalculationCore core,
@@ -248,9 +279,7 @@ public sealed partial class CalculationEngine
             state.Request.Settings.MinimumOffset,
             previous.Offset - 1);
         var start = limit.InheritedStart ?? ownStart;
-        var priorVoltage = limit.RoundNumber == 0
-            ? limit.StartingVoltages[core.PhysicalCoreId]
-            : previous.MeasuredMicrovolts;
+        var priorVoltage = RoundStartVoltage(limit, core.CcdId, core.PhysicalCoreId);
         return new VoltageProfileSearchState
         {
             PhysicalCoreId = core.PhysicalCoreId,
@@ -309,7 +338,8 @@ public sealed partial class CalculationEngine
         });
         var exhausted = limit.CurrentRoundProfiles.Values
             .SelectMany(profile => profile.Results)
-            .All(result => result.Offset == state.Request.Settings.MinimumOffset);
+            .All(result => result.Offset == state.Request.Settings.MinimumOffset ||
+                result.Status == VoltageFloorReached);
         if (exhausted && state.Request.MeasureCurveSweep)
             StartContribution(state);
         else

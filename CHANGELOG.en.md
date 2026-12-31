@@ -1,6 +1,15 @@
-# AMD Ryzen CurveAlign changelog
+# CurveTamer changelog
 
 Browse [earlier releases, development logs and commits](HISTORY.md) for the desktop, calculation service and compute node.
+
+## 1.0　2026-12-31
+
+CurveTamer v1.0 builds on Terry577’s AMD Ryzen CurveAlign v1.0.1.
+
+- Scan FMax in 25 MHz steps and compare voltage cost against clock gains across CCDs. Exclude limited or saturated samples.
+- Add laptop CO floor presets (−20 by default, −30 and −40 optional), voltage floor checks and a compact status view.
+- Add per-game dual-CCD scheduling, tray controls and optional startup at sign-in.
+- Ship an Inno Setup 6 installer with a .NET Desktop Runtime check alongside portable and source archives. Keep the executable name and existing history.
 
 ## 1.0.1　2026-12-23
 

@@ -13,6 +13,12 @@ internal delegate Task<CommandResult> SmuCommandInvoker(
     CancellationToken cancellationToken,
     string? dotnetRoot);
 
+internal sealed class FmaxRejectedException(int requestedMhz, Exception cause)
+    : Exception(cause.Message, cause)
+{
+    public int RequestedMhz { get; } = requestedMhz;
+}
+
 public sealed class RyzenSmuCliBackend :
     ICurveOptimizerBackend,
     IFrequencyLimitBackend,
@@ -256,14 +262,21 @@ public sealed class RyzenSmuCliBackend :
         }
         arguments.Add("--get-fmax");
 
-        var result = await CommandInvoker(
-            _executable,
-            arguments,
-            _timeout >= TimeSpan.FromSeconds(30)
-                ? _timeout
-                : TimeSpan.FromSeconds(30),
-            cancellationToken,
-            _dotnetRoot);
+        CommandResult result;
+        try
+        {
+            result = await CommandInvoker(
+                _executable, arguments,
+                _timeout >= TimeSpan.FromSeconds(30) ? _timeout : TimeSpan.FromSeconds(30),
+                cancellationToken, _dotnetRoot);
+        }
+        catch (BackendException error) when (fmaxMhz is int requested &&
+            error.InnerException is CommandExitException { ExitCode: 6 } exit &&
+            exit.Message == FormattableString.Invariant(
+                $"The SMU rejected the {requested} MHz maximum boost-frequency limit."))
+        {
+            throw new BackendException(error.Message, new FmaxRejectedException(requested, error));
+        }
         _commandLogger?.Invoke(result);
         return SmuOutputParser.ParseHardwareState(
             result.StandardOutput,

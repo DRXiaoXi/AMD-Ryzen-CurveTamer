@@ -6,6 +6,8 @@ namespace CurveAlign.Calculation.Engine;
 [JsonConverter(typeof(JsonStringEnumConverter<EngineStage>))]
 internal enum EngineStage
 {
+    FmaxSweetSpotSweep,
+    AwaitingSweetSpotDecision,
     ZeroOffsetBaseline,
     RankingBaseline,
     AlignmentSearch,
@@ -40,11 +42,26 @@ internal sealed class EngineState
     public Dictionary<int, CoreResultState> AlignmentResults { get; set; } = [];
     public AlignmentSearchState? AlignmentSearch { get; set; }
     public int InheritedAlignmentStart { get; set; }
+    public SweetSpotSweepState? SweetSpotSweep { get; set; }
+    public SweetSpotResult? SweetSpot { get; set; }
     public ContributionState? Contribution { get; set; }
     public VoltageLimitState? VoltageLimit { get; set; }
     public List<ConfigurationState> Configurations { get; set; } = [];
     public List<ContributionCheckpointState> ContributionCheckpoints { get; set; } = [];
     public List<ArchivedVoltageProfileState> VoltageProfiles { get; set; } = [];
+}
+
+internal sealed class SweetSpotSweepState
+{
+    public required int StandardFmaxMhz { get; init; }
+    public required int[] ReferenceCoreIds { get; init; }
+    public required int[] Frequencies { get; init; }
+    public SweetSpotPoint[][]? Baseline { get; init; }
+    public int? ProbeOffset { get; init; }
+    public int Index { get; set; }
+    public double? FirstWindowFrequencyMhz { get; set; }
+    public string? StopReason { get; set; }
+    public List<SweetSpotPoint> Points { get; set; } = [];
 }
 
 internal sealed class PendingMeasureState

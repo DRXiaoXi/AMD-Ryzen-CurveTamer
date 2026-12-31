@@ -2,6 +2,8 @@
 using CurveAlign.Calculation.Engine;
 using CurveAlign.Infrastructure.Persistence;
 using System.Diagnostics;
+using CurveAlign.Infrastructure.Smu;
+using CurveAlign.Infrastructure.Sensors;
 using CurveAlign.Core.Abstractions;
 using CurveAlign.Core.Configuration;
 using CurveAlign.Core.Domain;
@@ -26,6 +28,9 @@ public sealed class CalculationAbortedException(
 {
     public string ReasonCode { get; } = reasonCode;
 }
+
+public sealed class SweetSpotCancelledException(OperationCanceledException cause)
+    : OperationCanceledException(cause.Message, cause, cause.CancellationToken);
 
 public sealed class CalculationRecoveryException(
     Exception operationError,
@@ -61,6 +66,7 @@ public sealed class CalculationHardwareExecutor
     private readonly ICurveOptimizerBackend _curveBackend;
     private readonly IFrequencyLimitBackend _frequencyBackend;
     private readonly ICombinedHardwareStateBackend? _combinedHardwareStateBackend;
+    private readonly SweetSpotFrequencySampler? _frequencySampler;
     private readonly IVoltageProvider _voltageProvider;
     private readonly IWorkloadController _workload;
     private readonly Func<TimeSpan, CancellationToken, Task> _delay;
@@ -71,12 +77,14 @@ public sealed class CalculationHardwareExecutor
         IVoltageProvider voltageProvider,
         IWorkloadController workload,
         Func<TimeSpan, CancellationToken, Task>? delay = null,
-        ICombinedHardwareStateBackend? combinedHardwareStateBackend = null)
+        ICombinedHardwareStateBackend? combinedHardwareStateBackend = null,
+        SweetSpotFrequencySampler? frequencySampler = null)
     {
         _curveBackend = curveBackend ?? throw new ArgumentNullException(nameof(curveBackend));
         _frequencyBackend = frequencyBackend ??
             throw new ArgumentNullException(nameof(frequencyBackend));
         _combinedHardwareStateBackend = combinedHardwareStateBackend;
+        _frequencySampler = frequencySampler;
         _voltageProvider = voltageProvider ??
             throw new ArgumentNullException(nameof(voltageProvider));
         _workload = workload ?? throw new ArgumentNullException(nameof(workload));
@@ -88,9 +96,14 @@ public sealed class CalculationHardwareExecutor
         Func<AwaitUserDecisionDecision, CancellationToken, Task<bool>>?
             userDecision,
         IProgress<DecisionProgress>? progress,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Func<AwaitSweetSpotDecision, CancellationToken, Task<int?>>? selectSweetSpot = null)
     {
         ArgumentNullException.ThrowIfNull(request);
+        if (request.EnableFmaxSweetSpotSweep)
+            ArgumentNullException.ThrowIfNull(selectSweetSpot);
+        int? selectedFmax = null;
+        bool declined = false;
         if (_workload.IsRunning)
             throw new InvalidOperationException(
                 "The light-workload controller is already running.");
@@ -136,22 +149,36 @@ public sealed class CalculationHardwareExecutor
                 var decision = transition.Decision;
                 progress?.Report(decision.Progress);
                 using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                if (CalculationActionDeadlinePolicy.RequiresEvidence(decision))
-                {
-                    var now = DateTimeOffset.UtcNow;
-                    deadline.CancelAfter(CalculationActionDeadlinePolicy.GetEvidenceDeadline(decision, now) - now);
-                }
                 CalculationEvidence evidence;
                 switch (decision)
                 {
                     case MeasureVoltageWindowDecision measurement:
+                        var now = DateTimeOffset.UtcNow;
+                        deadline.CancelAfter(CalculationActionDeadlinePolicy.GetMeasurementEvidenceDeadline(measurement, now) - now);
                         ValidateMeasurementAction(measurement, topology);
                         dirty = true;
-                        var window = await ExecuteMeasurementAsync(measurement,
+                        evidence = await ExecuteMeasurementAsync(measurement,
                             verifiedHardwareState, loaded, deadline.Token);
-                        loaded = measurement.UseLightWorkload;
-                        captured.Add(new CapturedMeasurementWindow(measurement, window, DateTimeOffset.UtcNow));
-                        evidence = window;
+                        if (evidence is VoltageWindowEvidence { Samples.Count: > 0 } window)
+                        {
+                            loaded = measurement.UseLightWorkload;
+                            captured.Add(new CapturedMeasurementWindow(measurement, window, DateTimeOffset.UtcNow));
+                        }
+                        break;
+                    case AwaitSweetSpotDecision sweet:
+                        if (!request.EnableFmaxSweetSpotSweep || selectedFmax.HasValue || selectSweetSpot is null)
+                            throw new InvalidDataException("unexpected_sweet_spot_selection");
+                        if (loaded) RequireWorkload();
+                        await EnsureWorkloadStoppedAsync();
+                        loaded = false;
+                        // Do not leave the all-core probe applied during the interactive wait.
+                        if (sweet.Report.ProbeOffset.HasValue)
+                            await WriteAndVerifyOffsetsAsync(preRunOffsets.Keys.ToDictionary(id => id, _ => 0),
+                                verifiedHardwareState, deadline.Token);
+                        verifiedHardwareState.InvalidateAll();
+                        selectedFmax = await selectSweetSpot(sweet, deadline.Token).WaitAsync(deadline.Token);
+                        declined = !selectedFmax.HasValue;
+                        evidence = new SweetSpotSelectionEvidence(sweet.Token, selectedFmax.HasValue, selectedFmax);
                         break;
                     case AwaitUserDecisionDecision prompt:
                         ValidateUserDecisionAction(prompt);
@@ -165,9 +192,18 @@ public sealed class CalculationHardwareExecutor
                     case CompleteDecision complete:
                         ValidateTerminalRestore(complete.RestoreOffsets, complete.RestoreFmaxMhz,
                             topology, preRunOffsets);
-                        var target = complete.Result.ResultCode is null
-                            ? StandardFmaxLookup.Resolve(request.Cpu.Model).FmaxMhz
-                            : preRunFmax;
+                        var standard = StandardFmaxLookup.Resolve(request.Cpu.Model).FmaxMhz
+                            ?? throw new InvalidDataException("Missing CPU profile.");
+                        if (request.EnableFmaxSweetSpotSweep &&
+                            (!selectedFmax.HasValue || selectedFmax > standard ||
+                             complete.Result.SweetSpot?.SelectedFmaxMhz != selectedFmax))
+                            throw new InvalidDataException("Unexpected calculation FMax.");
+                        var expected = selectedFmax ?? request.TargetFmaxMhz ?? standard;
+                        if (complete.Result.EffectiveFmaxMhz != expected ||
+                            complete.Result.Configurations.Any(item => item.FmaxMhz != expected))
+                            throw new InvalidDataException("Unexpected calculation FMax.");
+                        var target = complete.Result.ResultCode is null && expected == standard
+                            ? standard : preRunFmax;
                         if (target != complete.RestoreFmaxMhz)
                             throw new InvalidDataException("Unexpected FMax restoration target.");
                         restoringOriginal = complete.RestoreFmaxMhz == preRunFmax;
@@ -179,6 +215,8 @@ public sealed class CalculationHardwareExecutor
                         history.Complete(complete);
                         return new CalculationExecutionResult(sid, startedAt, complete.Result,
                             preRunOffsets, complete.RestoreFmaxMhz, captured.ToArray());
+                    case AbortDecision { ReasonCode: CalculationCancellationReasons.UserCancelled }:
+                        throw new OperationCanceledException(cancellationToken);
                     case AbortDecision abort:
                         throw new CalculationAbortedException(abort.ReasonCode, abort.ReasonCode);
                     default:
@@ -210,8 +248,12 @@ public sealed class CalculationHardwareExecutor
             {
                 throw RecordRecoveryFailure(history, error, recovery);
             }
-            history.Abort(error, error is OperationCanceledException && !cancellationToken.IsCancellationRequested
-                ? "deadline" : (error as CalculationAbortedException)?.ReasonCode);
+            bool timedOut = transition.Decision is MeasureVoltageWindowDecision &&
+                error is OperationCanceledException && !cancellationToken.IsCancellationRequested;
+            history.Abort(error, timedOut ? "deadline" : (error as CalculationAbortedException)?.ReasonCode);
+            if (error is OperationCanceledException cancelled &&
+                (declined || transition.Decision is AwaitSweetSpotDecision))
+                throw new SweetSpotCancelledException(cancelled);
             throw;
         }
     }
@@ -230,7 +272,7 @@ public sealed class CalculationHardwareExecutor
         return new CalculationRecoveryException(operation, recovery);
     }
 
-    private async Task<VoltageWindowEvidence> ExecuteMeasurementAsync(
+    private async Task<CalculationEvidence> ExecuteMeasurementAsync(
         MeasureVoltageWindowDecision action,
         VerifiedHardwareState verifiedHardwareState,
         bool workloadExpectedRunning,
@@ -252,7 +294,16 @@ public sealed class CalculationHardwareExecutor
                 var fmaxIsVerified = verifiedHardwareState.TryGetFmax(
                     targetFmax,
                     out var confirmedFmax);
-                if (_combinedHardwareStateBackend is not null &&
+                if (action.Progress.StageCode == "fmax_sweet_spot_sweep" &&
+                    (offsetsNeedUpdate || !fmaxIsVerified))
+                {
+                    var floor = await ApplySweetSpotAsync(action, targetFmax,
+                        verifiedHardwareState, cancellationToken);
+                    if (floor is not null)
+                        return floor;
+                    confirmedFmax = targetFmax;
+                }
+                else if (_combinedHardwareStateBackend is not null &&
                     (offsetsNeedUpdate || !fmaxIsVerified))
                 {
                     var combinedState = await ApplyAndVerifyHardwareStateAsync(
@@ -315,6 +366,8 @@ public sealed class CalculationHardwareExecutor
             await _voltageProvider.PrepareMeasurementWindowAsync(
                 cancellationToken);
 
+            await using var frequency = action.Progress.StageCode == "fmax_sweet_spot_sweep"
+                ? _frequencySampler?.Begin(action.PhysicalCoreId, cancellationToken) : null;
             var samples = new List<RawVoltageSample>(action.SampleCount);
             var cadenceStart = Stopwatch.GetTimestamp();
             long? previousTimestamp = null;
@@ -361,6 +414,7 @@ public sealed class CalculationHardwareExecutor
                     checked((int)microvolts64)));
             }
 
+            double? effective = frequency is null ? null : await frequency.FinishAsync();
             Dictionary<int, int> actualOffsets;
             if (_combinedHardwareStateBackend is not null &&
                 action.FmaxMhz is int expectedEndingFmax)
@@ -414,7 +468,7 @@ public sealed class CalculationHardwareExecutor
                 actualFmax,
                 action.PhysicalCoreId,
                 action.LogicalProcessorId,
-                samples);
+                samples, effective);
         }
         catch (Exception operationError)
         {
@@ -429,6 +483,81 @@ public sealed class CalculationHardwareExecutor
             System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(operationError).Throw();
             throw;
         }
+    }
+
+    private async Task<CalculationEvidence?> ApplySweetSpotAsync(
+        MeasureVoltageWindowDecision action, int target, VerifiedHardwareState verified,
+        CancellationToken token)
+    {
+        var previous = verified.LastFmax;
+        bool changeCo = !verified.HasOffsets(action.Offsets);
+        bool downward = !changeCo && previous > target;
+        verified.InvalidateAll();
+        HardwareControlState read;
+        bool rejected = false;
+        async Task<HardwareControlState> ReadAsync() => _combinedHardwareStateBackend is { } combined
+            ? await combined.ReadHardwareStateAsync(token)
+            : new(await _curveBackend.GetOffsetsAsync(token), await _frequencyBackend.GetFmaxAsync(token));
+
+        try
+        {
+            if (_combinedHardwareStateBackend is { } backend)
+                read = await backend.ApplyAndReadHardwareStateAsync(
+                    changeCo ? action.Offsets : null, previous == target ? null : target, token);
+            else
+            {
+                if (changeCo)
+                    await WriteAndVerifyOffsetsAsync(action.Offsets, verified, token);
+                if (previous != target)
+                    await _frequencyBackend.SetFmaxAsync(target, token);
+                read = await ReadAsync();
+            }
+        }
+        catch (BackendException error) when (downward &&
+            error.InnerException is FmaxRejectedException refusal && refusal.RequestedMhz == target)
+        {
+            rejected = true;
+            read = await ReadAsync();
+        }
+
+        EnsureOffsetsEqual(read.Offsets, action.Offsets, "measurement");
+        InvalidDataException Mismatch(int? confirmed = null, Exception? cause = null)
+        {
+            var details = FormattableString.Invariant(
+                $"fmax_readback_mismatch: target={target}, previous={previous}, read={read.FmaxMhz}");
+            if (confirmed.HasValue)
+                details += FormattableString.Invariant($", confirmed={confirmed}");
+            return new InvalidDataException(details + " MHz", cause);
+        }
+
+        try
+        {
+            ValidateFmax(read.FmaxMhz);
+        }
+        catch (InvalidDataException error)
+        {
+            throw Mismatch(cause: error);
+        }
+        if (rejected || read.FmaxMhz != target)
+        {
+            // A firmware floor may lie between two descending sweep targets.
+            if (!downward || read.FmaxMhz <= target || read.FmaxMhz > previous)
+                throw Mismatch();
+            var confirmed = await ReadAsync();
+            EnsureOffsetsEqual(confirmed.Offsets, action.Offsets, "measurement");
+            if (confirmed.FmaxMhz != read.FmaxMhz)
+                throw Mismatch(confirmed.FmaxMhz);
+            // Leave cache invalid. The next pass must re-verify even if its
+            // first target happens to coincide with the last good read.
+            return rejected
+                ? new FmaxWriteRejectedEvidence(action.Token, target, confirmed.FmaxMhz,
+                    confirmed.Offsets, action.PhysicalCoreId, action.LogicalProcessorId)
+                : new VoltageWindowEvidence(action.Token, confirmed.Offsets, confirmed.FmaxMhz,
+                    action.PhysicalCoreId, action.LogicalProcessorId, []);
+        }
+        verified.ConfirmOffsets(read.Offsets);
+        verified.ConfirmFmax(target, read.FmaxMhz);
+        return null;
     }
 
     private async Task WriteAndVerifyOffsetsAsync(
@@ -826,6 +955,8 @@ public sealed class CalculationHardwareExecutor
             ConfirmOffsets(offsets);
             ConfirmFmax(fmaxMhz, fmaxMhz);
         }
+
+        public int? LastFmax => _actualFmaxMhz;
 
         public bool HasOffsets(IReadOnlyDictionary<int, int> expected) =>
             _offsets is not null &&

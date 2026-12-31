@@ -5,9 +5,9 @@ public static class ProductInfo
 {
     // Keep the report identifier stable across display name changes.
     public const string Name = "CurveAlign";
-    public const string DisplayName = "AMD Ryzen CurveAlign";
+    public const string DisplayName = "CurveTamer · 笔电也驯龙";
     public const string ExecutableName = "AMD-Ryzen-CurveAlign.exe";
-    public const string Version = "1.0.1";
+    public const string Version = "1.0";
     public const string TuningCheckupSchemaVersion = "1.0";
     public const string SystemTelemetrySchemaVersion = "2";
 }

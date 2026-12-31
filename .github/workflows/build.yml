@@ -22,6 +22,7 @@ jobs:
       - run: dotnet restore CurveAlign.sln --locked-mode
       - run: dotnet build CurveAlign.sln -c Debug --no-restore
       - run: dotnet build CurveAlign.sln -c Release --no-restore
+      - run: dotnet test -c Release --no-build
       - name: Check recovery and persistence with simulated devices
         run: python scripts/check_windows_safety.py
       - name: Check bilingual WPF views with sample data
@@ -30,17 +31,20 @@ jobs:
       - run: dotnet restore third_party/ryzen-smu-cli.Tests --locked-mode
       - run: dotnet test third_party/ryzen-smu-cli.Tests -c Release --no-restore
       - run: python scripts/build_windows.py
-      - run: python scripts/check_offline.py dist/AMD-Ryzen-CurveAlign-1.0.1-win-x64.zip
+      - run: python scripts/check_offline.py dist/AMD-Ryzen-CurveAlign-1.0-win-x64.zip
       - name: Check signing failures and archive integrity without credentials
         run: python scripts/check_signing.py -v SigningChecks
       - name: Check the packaged Windows executable in both languages
         run: python scripts/check_windows_ui.py --packaged
-      - name: Retain the four verified Windows release files
+      - run: python scripts/build_installer.py
+      - name: Retain the six verified Windows release files
         if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-release
           path: |
+            dist/CurveTamer-*-Setup.exe
+            dist/CurveTamer-*-Setup.exe.sha256
             dist/AMD-Ryzen-CurveAlign-*-win-x64.zip
             dist/AMD-Ryzen-CurveAlign-*-win-x64.zip.sha256
             dist/AMD-Ryzen-CurveAlign-*-source.zip

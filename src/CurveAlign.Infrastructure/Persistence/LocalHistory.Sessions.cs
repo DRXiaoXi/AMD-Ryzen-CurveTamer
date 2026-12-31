@@ -8,7 +8,7 @@ namespace CurveAlign.Infrastructure.Persistence;
 
 public sealed record SessionSummary(string Id, DateTimeOffset Started, DateTimeOffset? Finished,
     string Model, string Mode, string Status, int Steps, string? Error, string? Algorithm, string? Catalog,
-    int Checkpoints, int LinkedProfiles, int? RestoredFmaxMhz)
+    int Checkpoints, int LinkedProfiles, int? RestoredFmaxMhz, int? TestFmaxMhz = null)
 {
     public string LocalStart => Started.ToLocalTime().ToString("g", CultureInfo.CurrentCulture);
 }
@@ -25,7 +25,7 @@ public sealed partial class LocalHistory
             s.status,(SELECT COUNT(*) FROM steps WHERE session=s.id),COALESCE(s.error,json_extract(s.result,'$.ResultCode')),p.algorithm,p.catalog,
             COALESCE(json_array_length(s.result,'$.ContributionCheckpoints'),0),
             (SELECT COUNT(*) FROM profiles WHERE json_extract(profile,'$.SourceReportPath') LIKE 'session:'||s.id||'/%'),
-            json_extract(s.restored,'$.FmaxMhz')
+            json_extract(s.restored,'$.FmaxMhz'),json_extract(s.result,'$.EffectiveFmaxMhz')
         FROM sessions s LEFT JOIN provenance p ON p.session=s.id
         """;
 
@@ -37,7 +37,7 @@ public sealed partial class LocalHistory
         row.GetString(3), row.GetString(4), row.GetString(5), row.GetInt32(6),
         row.IsDBNull(7) ? null : row.GetString(7), row.IsDBNull(8) ? null : row.GetString(8),
         row.IsDBNull(9) ? null : row.GetString(9), row.GetInt32(10), row.GetInt32(11),
-        row.IsDBNull(12) ? null : row.GetInt32(12));
+        row.IsDBNull(12) ? null : row.GetInt32(12), row.IsDBNull(13) ? null : row.GetInt32(13));
 
     public static IReadOnlyList<SessionSummary> ListSessions()
     {
@@ -56,6 +56,11 @@ public sealed partial class LocalHistory
     public static SessionArchive ReadSession(string id)
     {
         using var db = Open();
+        return ReadArchive(db, id);
+    }
+
+    internal static SessionArchive ReadArchive(SqliteConnection db, string id)
+    {
         using var tx = db.BeginTransaction(deferred: true);
         using var command = db.CreateCommand();
         command.Transaction = tx;
@@ -95,6 +100,8 @@ public sealed partial class LocalHistory
                 if (step.Sequence != steps.Count + 1L || rows.GetInt64(4) != step.Sequence + 1 ||
                     step.Sequence != step.Decision.Sequence || step.Decision.Token != step.Evidence.Token ||
                     (step.Decision, step.Evidence) is not ((MeasureVoltageWindowDecision, VoltageWindowEvidence)
+                        or (MeasureVoltageWindowDecision { Progress.StageCode: "fmax_sweet_spot_sweep" }, FmaxWriteRejectedEvidence)
+                        or (AwaitSweetSpotDecision, SweetSpotSelectionEvidence)
                         or (AwaitUserDecisionDecision, UserDecisionEvidence)))
                     throw new InvalidDataException("Inconsistent session step.");
                 steps.Add(step);

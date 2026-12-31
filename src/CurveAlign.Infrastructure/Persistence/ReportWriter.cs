@@ -91,6 +91,8 @@ public static class ReportWriter
                 OriginalFmaxMhz = session.OriginalFmaxMhz,
                 PreRunFmaxMhz = session.PreRunFmaxMhz,
                 TestFmaxMhz = session.TestFmaxMhz,
+                TargetFmaxMhz = session.TestFmaxMhz,
+                session.SweetSpot,
                 RestoreTargetFmaxMhz = session.RestoreTargetFmaxMhz,
                 FmaxRestoreSource = session.FmaxRestoreSource,
                 RestoredFmaxMhz = session.RestoredFmaxMhz,
@@ -218,7 +220,7 @@ public static class ReportWriter
         var lines = new List<string>
         {
             "ccd_id,physical_core_id,logical_cpu_ids,quality_rank,core_type,calculated_offset," +
-            "reference_voltage_v,measured_voltage_v,voltage_delta_v,matched,status",
+            "reference_voltage_v,measured_voltage_v,voltage_delta_v,matched,status,test_fmax_mhz",
         };
         lines.AddRange(session.Results.Select(result => Csv(
             result.CcdId,
@@ -231,7 +233,8 @@ public static class ReportWriter
             Number(result.MeasuredVoltageV),
             Number(result.VoltageDeltaV),
             result.Matched.ToString().ToLowerInvariant(),
-            MatchStatusValues.ToWireValue(result.Status))));
+            MatchStatusValues.ToWireValue(result.Status),
+            session.TestFmaxMhz)));
         await WriteLinesAsync(path, lines, cancellationToken);
     }
 

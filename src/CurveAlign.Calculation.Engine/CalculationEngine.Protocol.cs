@@ -10,6 +10,8 @@ public sealed partial class CalculationEngine
 
         return state.Stage switch
         {
+            EngineStage.FmaxSweetSpotSweep => IssueSweetSpotMeasure(state),
+            EngineStage.AwaitingSweetSpotDecision => IssueSweetSpotDecision(state),
             EngineStage.ZeroOffsetBaseline => IssueZeroBaseline(state),
             EngineStage.RankingBaseline => IssueRankingBaseline(state),
             EngineStage.AlignmentSearch => IssueAlignment(state),
@@ -87,7 +89,14 @@ public sealed partial class CalculationEngine
                 throw new EngineEvidenceException("fmax_readback_mismatch");
             }
             if (actualFmax != expectedFmax)
+            {
+                if (state.Stage == EngineStage.FmaxSweetSpotSweep)
+                {
+                    StopAtSweetSpotFloor(state, actualFmax, "clamped");
+                    return;
+                }
                 throw new EngineEvidenceException("fmax_readback_mismatch");
+            }
             if (state.Stage == EngineStage.CurveSweep)
             {
                 var contribution = state.Contribution ??
@@ -107,6 +116,9 @@ public sealed partial class CalculationEngine
         state.PendingMeasure = null;
         switch (state.Stage)
         {
+            case EngineStage.FmaxSweetSpotSweep:
+                ConsumeSweetSpotWindow(state, evidence);
+                break;
             case EngineStage.ZeroOffsetBaseline:
                 ConsumeZeroBaseline(state, evidence);
                 break;
@@ -239,6 +251,8 @@ public sealed partial class CalculationEngine
         var coreCount = state.Ranking.Count;
         var (code, progress) = state.Stage switch
         {
+            EngineStage.FmaxSweetSpotSweep => ("fmax_sweet_spot_sweep", SweetSpotProgress(state)),
+            EngineStage.AwaitingSweetSpotDecision => ("sweet_spot_decision", 4.9d),
             EngineStage.ZeroOffsetBaseline => ("zero_offset_baseline", 5d + state.CcdIndex * 5d),
             EngineStage.RankingBaseline => ("ranking_baseline", 12d + 23d * state.CoreIndex / coreCount),
             EngineStage.AlignmentSearch => ("alignment", 35d + 40d * state.AlignmentResults.Count / coreCount),

@@ -1,25 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-only
 namespace CurveAlign.Calculation.Engine;
 
-/// <summary>Deadlines for local measurements and user responses.</summary>
+/// <summary>Only measurements have a deadline. User decisions still require evidence.</summary>
 public static class CalculationActionDeadlinePolicy
 {
     public const int MeasurementEvidenceGraceMilliseconds = 60_000;
-    public const int UserDecisionTimeoutMilliseconds = 600_000;
-    public const int MaximumActionLifetimeMilliseconds =
-        UserDecisionTimeoutMilliseconds;
 
     public static bool RequiresEvidence(EngineDecision decision) => decision is
-        MeasureVoltageWindowDecision or AwaitUserDecisionDecision;
+        MeasureVoltageWindowDecision or AwaitUserDecisionDecision or AwaitSweetSpotDecision;
 
-    public static DateTimeOffset GetEvidenceDeadline(
+    public static DateTimeOffset? GetEvidenceDeadline(
         EngineDecision decision,
         DateTimeOffset issuedAt) => decision switch
         {
             MeasureVoltageWindowDecision measurement =>
                 GetMeasurementEvidenceDeadline(measurement, issuedAt),
-            AwaitUserDecisionDecision =>
-                issuedAt.AddMilliseconds(UserDecisionTimeoutMilliseconds),
+            AwaitUserDecisionDecision or AwaitSweetSpotDecision => null,
             _ => throw new ArgumentException(
                 "The decision does not require client evidence.",
                 nameof(decision)),

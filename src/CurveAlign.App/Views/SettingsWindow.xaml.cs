@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Windows;
 using System.Windows.Controls;
@@ -28,6 +29,19 @@ public partial class SettingsWindow : SmoothWindow
         SelectTag(LanguageCombo, viewModel.Settings.UiLanguage.ToString());
         VersionText.Text = $"{ProductInfo.Version}";
         var chinese = viewModel.L.Language == UiLanguage.ZhCn;
+        AboutSubtitle.Text = chinese
+            ? "AMD Ryzen 笔记本处理器降压与 Curve Optimizer 调校"
+            : "AMD Ryzen laptop undervolting & Curve Optimizer tuning";
+        AuthorLabel.Text = chinese ? "作者与维护者" : "Author & maintainer";
+        AuthorText.Text = chinese
+            ? "逐梦之子-晓夕（基于 Terry577 / CurveAlign v1.0.1）"
+            : "逐梦之子-晓夕 (based on Terry577 / CurveAlign v1.0.1)";
+        PlatformLabel.Text = chinese ? "支持平台" : "Platform";
+        BackendLabel.Text = chinese ? "SMU 后端" : "SMU backend";
+        BuildLabel.Text = chinese ? "构建信息" : "Build";
+        RepositoryLabel.Text = chinese ? "GitHub 仓库" : "GitHub repository";
+        BilibiliLabel.Text = chinese ? "B 站主页" : "Bilibili profile";
+
         const string arcaVersion = "0.5.0+curvealign.1";
         ArcaBackendItem.Content = chinese
             ? $"Arca {arcaVersion}（默认，支持 FMax 和重负载遥测）"
@@ -38,14 +52,17 @@ public partial class SettingsWindow : SmoothWindow
         BackendVersionText.Text = chinese
             ? $"Arca {arcaVersion} · Legacy 0.1.3 需另行准备"
             : $"Arca {arcaVersion} · Legacy 0.1.3 supplied separately";
-        BackendSafetyText.Text =
-            $"CurveAlign 提供轻负载 CO 调试和接近 Cinebench R23 多核压力水平的重负载稳定性辅助测试，不提供稳定性认证。重负载的 Vcore 与 Tctl/Tdie 遥测固定使用内嵌 Arca {arcaVersion}，即使计算/应用选择 Legacy 也不会切换。实时硬件调节只通过 SMU 临时应用，不写入 BIOS/NVRAM，但仍可能导致蓝屏、冻结、意外重启或数据丢失；使用前请保存所有工作。\n\n" +
-            $"CurveAlign provides a light CO-tuning load and a heavy stability aid near Cinebench R23 multi-core pressure, not stability certification. Heavy-load Vcore and Tctl/Tdie telemetry is always provided by bundled Arca {arcaVersion} even when Legacy is selected for calculation/application. Live hardware tuning is temporary and does not write BIOS/NVRAM, but may still cause a BSOD, freeze, unexpected restart, or data loss.";
+        BackendSafetyText.Text = chinese
+            ? $"CurveTamer 提供轻负载 CO 调试和接近 Cinebench R23 多核压力水平的重负载稳定性辅助测试，不提供稳定性认证。重负载的 Vcore 与 Tctl/Tdie 遥测固定使用内嵌 Arca {arcaVersion}，即使计算/应用选择 Legacy 也不会切换。实时硬件调节只通过 SMU 临时应用，不写入 BIOS/NVRAM，但仍可能导致蓝屏、冻结、意外重启或数据丢失；使用前请保存所有工作。"
+            : $"CurveTamer provides a light CO-tuning load and a heavy stability aid near Cinebench R23 multi-core pressure, not stability certification. Heavy-load Vcore and Tctl/Tdie telemetry is always provided by bundled Arca {arcaVersion} even when Legacy is selected for calculation/application. Live hardware tuning is temporary and does not write BIOS/NVRAM, but may still cause a BSOD, freeze, unexpected restart, or data loss. Save all work first.";
         SelectTag(BackendCombo, viewModel.Settings.SmuBackend.ToString());
         SelectTag(
             VoltageSourceCombo,
             viewModel.Settings.VoltageSource.ToString());
         AdvancedCheck.IsChecked = viewModel.Settings.AdvancedModeEnabled;
+        ProbeCheck.IsChecked = viewModel.Settings.EnableSweetSpotUndervoltProbe;
+        ProbeCheck.Content = viewModel.L["probe_setting"];
+        ProbeDescription.Text = viewModel.L["probe_description"];
         CurveSweepCheck.IsChecked =
             viewModel.Settings.MeasureCurveSweep;
         CurveSweepCheck.Content = chinese ? "额外测量调校曲线" : "Measure tuning curves";
@@ -107,8 +124,8 @@ public partial class SettingsWindow : SmoothWindow
         if (HistoryList.SelectedItem is SessionSummary item)
             HistoryStatus.Text = $"{item.Model} · {item.Algorithm ?? "—"} · {item.Catalog ?? "—"}  {item.Error}\n" +
                 (_viewModel.L.Language == UiLanguage.ZhCn
-                    ? $"检查点 {item.Checkpoints} · 关联配置 {item.LinkedProfiles} · 已核实恢复频率 {item.RestoredFmaxMhz?.ToString(System.Globalization.CultureInfo.CurrentCulture) ?? "—"} MHz"
-                    : $"{item.Checkpoints} checkpoints · {item.LinkedProfiles} linked profiles · verified FMax {item.RestoredFmaxMhz?.ToString(System.Globalization.CultureInfo.CurrentCulture) ?? "—"} MHz");
+                    ? $"检查点 {item.Checkpoints} · 关联配置 {item.LinkedProfiles} · 测试 FMax {item.TestFmaxMhz?.ToString(System.Globalization.CultureInfo.CurrentCulture) ?? "—"} MHz · 已核实恢复频率 {item.RestoredFmaxMhz?.ToString(System.Globalization.CultureInfo.CurrentCulture) ?? "—"} MHz"
+                    : $"{item.Checkpoints} checkpoints · {item.LinkedProfiles} linked profiles · test FMax {item.TestFmaxMhz?.ToString(System.Globalization.CultureInfo.CurrentCulture) ?? "—"} MHz · restored FMax {item.RestoredFmaxMhz?.ToString(System.Globalization.CultureInfo.CurrentCulture) ?? "—"} MHz");
     }
 
     private async void History_Export(object sender, RoutedEventArgs e)
@@ -215,6 +232,7 @@ public partial class SettingsWindow : SmoothWindow
             { Owner = this }.ShowDialog() != true)
                 return;
             _imported = settings;
+            ProbeCheck.IsChecked = settings.EnableSweetSpotUndervoltProbe;
             SelectTag(LanguageCombo, settings.UiLanguage.ToString());
             SelectTag(BackendCombo, settings.SmuBackend.ToString());
             SelectTag(VoltageSourceCombo, settings.VoltageSource.ToString());
@@ -266,6 +284,7 @@ public partial class SettingsWindow : SmoothWindow
                     SmuBackend = backend,
                     VoltageSource = voltageSource,
                     AdvancedModeEnabled = advancedEnabled,
+                    EnableSweetSpotUndervoltProbe = ProbeCheck.IsChecked == true,
                     MeasureCurveSweep =
                         CurveSweepCheck.IsChecked == true,
                 }, importing: _imported is not null);
@@ -330,6 +349,25 @@ public partial class SettingsWindow : SmoothWindow
                 StringComparison.OrdinalIgnoreCase));
     }
 
+    private void OpenRepository_Click(object sender, RoutedEventArgs e) =>
+        OpenLink("github.com", "DRXiaoXi/AMD-Ryzen-CurveTamer");
+
+    private void OpenBilibili_Click(object sender, RoutedEventArgs e) =>
+        OpenLink("space.bilibili.com", "630440925");
+
+    private void OpenLink(string host, string path)
+    {
+        var url = new UriBuilder(Uri.UriSchemeHttps, host) { Path = path }.Uri.AbsoluteUri;
+        try
+        {
+            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true })?.Dispose();
+        }
+        catch (Win32Exception error)
+        {
+            ExchangeDialogs.ShowError(this, error);
+        }
+    }
+
     private void OpenLicense_Click(object sender, RoutedEventArgs e) =>
         CreateLicenseWindow().ShowDialog();
 
@@ -351,6 +389,8 @@ public partial class SettingsWindow : SmoothWindow
             var text = new TextBox
             {
                 Text = reader.ReadToEnd(),
+                Height = double.NaN,
+                VerticalContentAlignment = VerticalAlignment.Top,
                 IsReadOnly = true,
                 TextWrapping = TextWrapping.Wrap,
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto,

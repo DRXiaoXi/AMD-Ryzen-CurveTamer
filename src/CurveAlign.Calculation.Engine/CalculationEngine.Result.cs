@@ -67,7 +67,7 @@ public sealed partial class CalculationEngine
                         result.Measurements.Select(ToPublic).ToArray()))
                     .ToArray()))
             .ToArray(),
-        ResultCode(state));
+        ResultCode(state), state.SweetSpot);
 
     private static string? ResultCode(EngineState state)
     {

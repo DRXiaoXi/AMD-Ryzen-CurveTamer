@@ -9,9 +9,9 @@
         Title="{x:Static core:ProductInfo.DisplayName}"
         Icon="/Assets/logo.ico"
         Width="620"
-        Height="420"
+        Height="466"
         MinWidth="560"
-        MinHeight="380"
+        MinHeight="440"
         Background="{StaticResource CanvasBrush}"
         ResizeMode="CanMinimize"
         WindowStartupLocation="CenterScreen"
@@ -19,6 +19,37 @@
         Closed="Window_Closed"
         Closing="Window_Closing">
   <Window.Resources>
+    <DataTemplate x:Key="SweetSpotOption">
+      <CheckBox Content="{Binding L[sweet_toggle]}" IsChecked="{Binding AutomaticFmax}"
+                AutomationProperties.Name="{Binding L[sweet_toggle]}"
+                IsEnabled="{Binding CanChooseFmax}" VerticalAlignment="Center"
+                ToolTipService.ShowOnDisabled="True" ToolTip="{Binding L[sweet_hint]}" />
+    </DataTemplate>
+    <DataTemplate x:Key="TestFmaxStepper">
+      <StackPanel Orientation="Horizontal" IsEnabled="{Binding CanEditTestFmax}"
+                  ToolTipService.ShowOnDisabled="True" ToolTip="{Binding L[test_fmax_hint]}">
+        <Button Content="−" Tag="-1" Click="AdjustTestFmax_Click" Padding="6,0" MinWidth="30"
+                AutomationProperties.Name="{Binding L[application_fmax_decrease_automation]}" />
+        <TextBox Text="{Binding TestFmaxInput, UpdateSourceTrigger=PropertyChanged}"
+                 Width="74" Margin="4,0" TextAlignment="Center" VerticalContentAlignment="Center"
+                 AutomationProperties.Name="{Binding L[test_fmax]}" />
+        <Button Content="+" Tag="1" Click="AdjustTestFmax_Click" Padding="6,0" MinWidth="30"
+                AutomationProperties.Name="{Binding L[application_fmax_increase_automation]}" />
+        <TextBlock Text="MHz" VerticalAlignment="Center" Margin="6,0,12,0" />
+        <Button Tag="0" Click="AdjustTestFmax_Click" Padding="8,0"
+                AutomationProperties.Name="{Binding L[fmax_standard]}">
+          <TextBlock><Run Text="{Binding L[fmax_standard], Mode=OneWay}" /> <Run Text="{Binding MainFmaxText, Mode=OneWay}" /></TextBlock>
+        </Button>
+      </StackPanel>
+    </DataTemplate>
+    <DataTemplate x:Key="TestFmaxEditor">
+      <StackPanel Orientation="Horizontal" IsEnabled="{Binding CanEditTestFmax}"
+                  ToolTipService.ShowOnDisabled="True" ToolTip="{Binding L[test_fmax_hint]}">
+        <TextBlock Text="{Binding L[test_fmax]}" Width="88" VerticalAlignment="Center"
+                   Foreground="{StaticResource MutedBrush}" />
+        <ContentControl Content="{Binding}" ContentTemplate="{StaticResource TestFmaxStepper}" />
+      </StackPanel>
+    </DataTemplate>
     <Style x:Key="InfoCard" TargetType="Border">
       <Setter Property="BorderBrush" Value="#E1E8F2" />
       <Setter Property="BorderThickness" Value="1" />
@@ -110,13 +141,14 @@
           <ColumnDefinition Width="Auto" />
         </Grid.ColumnDefinitions>
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-          <Border Width="44" Height="44" CornerRadius="9" Background="#0D182B"
+          <Border Width="44" Height="44" CornerRadius="9" Background="Transparent"
                   Effect="{StaticResource CardShadow}">
-            <Image Width="38" Height="38" Source="/Assets/logo.png" />
+            <Image Width="44" Height="44" Source="/Assets/logo.png"
+                   RenderOptions.BitmapScalingMode="HighQuality" SnapsToDevicePixels="True" />
           </Border>
           <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
             <StackPanel Orientation="Horizontal">
-              <TextBlock Text="{x:Static core:ProductInfo.DisplayName}" FontSize="24" FontWeight="Bold"
+              <TextBlock Text="{x:Static core:ProductInfo.DisplayName}" FontSize="20" FontWeight="Bold"
                          Foreground="{StaticResource TextBrush}" />
               <TextBlock Margin="9,7,0,0" Text="{Binding ProductVersion}"
                          FontSize="11" FontWeight="SemiBold"
@@ -126,9 +158,10 @@
                        Foreground="{StaticResource MutedBrush}" />
           </StackPanel>
         </StackPanel>
-        <Button Grid.Column="1" MinWidth="84" Height="38"
-                Content="{Binding L[software_settings]}"
-                Click="Settings_Click" IsEnabled="{Binding IsIdle}" />
+        <StackPanel Grid.Column="1" Orientation="Horizontal" IsEnabled="{Binding IsIdle}">
+          <Button Height="38" Content="{Binding L[sched_button]}" Click="Scheduler_Click" Margin="0,0,8,0"/>
+          <Button MinWidth="84" Height="38" Content="{Binding L[software_settings]}" Click="Settings_Click"/>
+        </StackPanel>
       </Grid>
 
       <Border Grid.Row="1" Margin="0,8,0,12" Padding="18,14"
@@ -137,6 +170,7 @@
               Effect="{StaticResource CardShadow}">
         <Grid>
           <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
@@ -151,20 +185,28 @@
             <TextBlock Grid.Column="1" Text="{Binding ProcessorName}" FontWeight="SemiBold"
                        TextTrimming="CharacterEllipsis" />
           </Grid>
-          <Grid Grid.Row="1" Margin="0,12,0,0">
-            <Grid.ColumnDefinitions>
-              <ColumnDefinition Width="88" />
-              <ColumnDefinition Width="*" />
-            </Grid.ColumnDefinitions>
-            <TextBlock Text="{Binding L[fmax_standard]}" Foreground="{StaticResource MutedBrush}"
-                       VerticalAlignment="Center" />
-            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-              <TextBlock Text="{Binding MainFmaxText}" FontWeight="Bold" />
-              <TextBlock Text="{Binding DetectedFmaxText}" Margin="16,0,0,0"
-                         Foreground="{StaticResource MutedBrush}" />
-            </StackPanel>
-          </Grid>
-          <Grid Grid.Row="2" Margin="0,12,0,0">
+          <StackPanel Grid.Row="1" Margin="0,8,0,0">
+            <ContentControl Content="{Binding}" ContentTemplate="{StaticResource TestFmaxEditor}" />
+            <DockPanel Margin="88,5,0,0">
+              <ContentControl DockPanel.Dock="Right" Content="{Binding}" ContentTemplate="{StaticResource SweetSpotOption}" />
+              <TextBlock Text="{Binding DetectedFmaxText}" Foreground="{StaticResource MutedBrush}"
+                         VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+            </DockPanel>
+          </StackPanel>
+          <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,12,0,0">
+            <TextBlock Width="88" Text="{Binding L[co_floor]}" VerticalAlignment="Center"
+                       Foreground="{StaticResource MutedBrush}" />
+            <ComboBox Width="142" ItemsSource="{Binding CoFloorChoices}"
+                      DisplayMemberPath="Label" SelectedValuePath="Value"
+                      SelectedValue="{Binding SelectedCoFloorPreset}"
+                      SelectionChanged="CoFloor_SelectionChanged"
+                      AutomationProperties.Name="{Binding L[co_floor]}"
+                      IsEnabled="{Binding IsIdle}" />
+            <CheckBox Margin="18,0,0,0" VerticalAlignment="Center"
+                      Content="{Binding L[voltage_limit]}" IsChecked="{Binding EnableVoltageLimitTest}"
+                      IsEnabled="{Binding IsIdle}" />
+          </StackPanel>
+          <Grid Grid.Row="3" Margin="0,12,0,0">
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="88" />
               <ColumnDefinition Width="*" />
@@ -173,7 +215,7 @@
             <TextBlock Grid.Column="1" Text="{Binding CompactStatusText}"
                        FontWeight="SemiBold" TextWrapping="Wrap" />
           </Grid>
-          <StackPanel Grid.Row="3" VerticalAlignment="Bottom" Margin="0,14,0,0">
+          <StackPanel Grid.Row="4" VerticalAlignment="Bottom" Margin="0,14,0,0">
             <Grid Margin="0,0,0,6">
               <TextBlock Text="{Binding L[elapsed]}" Foreground="{StaticResource MutedBrush}" />
               <TextBlock HorizontalAlignment="Right" Text="{Binding ElapsedText}"
@@ -215,9 +257,9 @@
       <Grid.RowDefinitions>
         <RowDefinition Height="64" />
         <RowDefinition Height="112" />
-        <RowDefinition x:Name="RunConfigurationRow" Height="204" />
+        <RowDefinition x:Name="RunConfigurationRow" Height="Auto" />
         <RowDefinition Height="*" />
-        <RowDefinition Height="Auto" MinHeight="54" />
+        <RowDefinition Height="Auto" MinHeight="50" />
       </Grid.RowDefinitions>
 
       <Grid Grid.Row="0">
@@ -229,9 +271,10 @@
           <Border Width="44"
                   Height="44"
                   CornerRadius="9"
-                  Background="#0D182B"
+                  Background="Transparent"
                   Effect="{StaticResource CardShadow}">
-            <Image Width="38" Height="38" Source="/Assets/logo.png" Stretch="Uniform" />
+            <Image Width="44" Height="44" Source="/Assets/logo.png" Stretch="Uniform"
+                   RenderOptions.BitmapScalingMode="HighQuality" SnapsToDevicePixels="True" />
           </Border>
           <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
             <Grid>
@@ -265,6 +308,8 @@
         </StackPanel>
 
         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+          <Button Height="40" Content="{Binding L[sched_button]}" Click="Scheduler_Click"
+                  Margin="0,0,8,0" IsEnabled="{Binding IsIdle}"/>
           <ContentControl x:Name="ToolButtonHost" />
           <Button Height="40"
                   MinWidth="90"
@@ -330,12 +375,13 @@
         </Grid>
       </GroupBox>
 
-      <GroupBox Grid.Row="2" Header="{Binding L[run_config]}">
+      <GroupBox Grid.Row="2" Header="{Binding L[run_config]}" Padding="14,6,14,7" Margin="0,0,0,8">
         <Grid>
           <Grid.RowDefinitions>
             <RowDefinition Height="38" />
             <RowDefinition Height="38" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="38" />
           </Grid.RowDefinitions>
           <Grid.ColumnDefinitions>
             <ColumnDefinition Width="100" />
@@ -401,6 +447,18 @@
                           Grid.Row="2"
                           Grid.Column="0"
                           Grid.ColumnSpan="4" />
+
+          <TextBlock Grid.Row="3" Grid.Column="0" Style="{StaticResource ConfigLabel}"
+                     Text="{Binding L[test_fmax]}" />
+          <StackPanel Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="3" Orientation="Horizontal"
+                      VerticalAlignment="Center">
+            <Border Background="#F3F7FF" BorderBrush="#C8D7F8" BorderThickness="1"
+                    CornerRadius="7" Padding="10,4" Margin="0,0,12,0" MinHeight="34">
+              <ContentControl Content="{Binding}" ContentTemplate="{StaticResource SweetSpotOption}"
+                              FontWeight="SemiBold" VerticalAlignment="Center" />
+            </Border>
+            <ContentControl Content="{Binding}" ContentTemplate="{StaticResource TestFmaxStepper}" />
+          </StackPanel>
         </Grid>
       </GroupBox>
 
@@ -451,7 +509,7 @@
               <DataGridTextColumn x:Name="StatusColumn"
                                   Header="状态"
                                   Binding="{Binding Status}"
-                                  Width="84"
+                                  Width="Auto" MinWidth="84"
                                   ElementStyle="{StaticResource ResultCellText}" />
             </DataGrid.Columns>
           </DataGrid>
@@ -464,16 +522,16 @@
               <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
             <Grid.RowDefinitions>
-              <RowDefinition Height="Auto" MinHeight="24" />
-              <RowDefinition Height="Auto" MinHeight="24" />
-              <RowDefinition Height="Auto" MinHeight="24" />
-              <RowDefinition Height="Auto" MinHeight="24" />
-              <RowDefinition Height="Auto" MinHeight="24" />
-              <RowDefinition Height="Auto" MinHeight="24" />
-              <RowDefinition Height="Auto" MinHeight="24" />
-              <RowDefinition Height="Auto" MinHeight="24" />
-              <RowDefinition Height="Auto" MinHeight="24" />
+              <RowDefinition Height="Auto" MinHeight="23" />
               <RowDefinition Height="*" />
+              <RowDefinition Height="*" />
+              <RowDefinition Height="*" />
+              <RowDefinition Height="*" />
+              <RowDefinition Height="*" />
+              <RowDefinition Height="*" />
+              <RowDefinition Height="*" />
+              <RowDefinition Height="*" />
+              <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
             <TextBlock Grid.Row="0" Style="{StaticResource StatusCaption}" Text="{Binding L[phase]}" />
             <TextBlock Grid.Row="0" Grid.Column="1" Style="{StaticResource StatusValue}" Text="{Binding PhaseText}" />
@@ -493,7 +551,7 @@
             <TextBlock Grid.Row="7" Grid.Column="1" Style="{StaticResource StatusValue}" Text="{Binding LightLoadText}" />
             <TextBlock Grid.Row="8" Style="{StaticResource StatusCaption}" Text="{Binding L[test_fmax]}" />
             <TextBlock Grid.Row="8" Grid.Column="1" Style="{StaticResource StatusValue}" Text="{Binding TestFmaxText}" />
-            <StackPanel Grid.Row="9" Grid.ColumnSpan="2" VerticalAlignment="Bottom">
+            <StackPanel Grid.Row="9" Grid.ColumnSpan="2" Margin="0,4,0,0">
               <Grid Margin="0,0,0,6">
                 <TextBlock Style="{StaticResource StatusCaption}" Text="{Binding L[elapsed]}" />
                 <TextBlock HorizontalAlignment="Right"
@@ -515,70 +573,54 @@
               BorderBrush="{StaticResource BorderBrush}"
               BorderThickness="1"
               CornerRadius="11"
-              Padding="9,6"
+              Padding="9,7"
               Background="White"
               Effect="{StaticResource CardShadow}">
-        <WrapPanel Orientation="Horizontal">
-            <Button Margin="0,0,0,5"
-                    Content="{Binding L[detect]}"
+        <Grid VerticalAlignment="Center">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
+          </Grid.ColumnDefinitions>
+          <WrapPanel Orientation="Horizontal">
+            <Button Content="{Binding L[detect]}"
                     Command="{Binding DetectCommand}" />
-            <Button Margin="7,0,0,5"
+            <Button Margin="7,0,0,0"
                     Content="{Binding L[start]}"
                     Style="{StaticResource PrimaryButton}"
                     Command="{Binding StartCommand}" />
-            <Button Margin="7,0,0,5"
+            <Button Margin="7,0,0,0"
                     Content="{Binding L[stop_restore]}"
                     Style="{StaticResource DangerButton}"
                     Command="{Binding StopCommand}" />
-            <Button Margin="7,0,0,5"
+            <Button Margin="7,0,0,0"
                     Content="{Binding L[smoke_test]}"
                     Command="{Binding SmokeTestCommand}" />
-            <Button Margin="7,0,0,5"
+            <Button Margin="7,0,0,0"
                     Content="{Binding L[open_results]}"
                     Command="{Binding OpenResultsCommand}" />
-            <Button Margin="7,0,0,5"
+            <Button Margin="7,0,0,0"
                     Content="{Binding L[open_logs]}"
                     Command="{Binding OpenLogsCommand}" />
             <Button x:Name="CompactViewButton"
-                    Margin="14,0,8,5"
+                    Margin="14,0,8,0"
                     Content="{Binding L[compact_view]}"
                     Click="ToggleDetails_Click" />
             <Button x:Name="OpenResultApplicationButton"
-                    Margin="0,0,8,5"
                     Content="{Binding L[application_open]}"
                     Style="{StaticResource DangerButton}"
                     Command="{Binding OpenResultApplicationCommand}" />
-            <Border Height="34"
-                    Margin="0,0,14,5"
-                    Padding="7,0"
-                    BorderBrush="{StaticResource BorderBrush}"
-                    BorderThickness="1"
-                    CornerRadius="8"
-                    Background="#F8FAFD">
-              <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <TextBlock Text="{Binding L[fmax_standard]}"
-                           ToolTip="{Binding DetectedFmaxText}"
-                           Margin="0,0,7,0"
-                           Foreground="{StaticResource MutedBrush}"
-                           FontWeight="SemiBold"
-                           VerticalAlignment="Center" />
-                <TextBlock Width="76"
-                           Text="{Binding MainFmaxText}"
-                           TextAlignment="Center"
-                           VerticalAlignment="Center"
-                           FontWeight="Bold" />
-              </StackPanel>
-            </Border>
+          </WrapPanel>
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="12,0,0,0">
             <TextBlock Text="{Binding L[result_order]}"
                        VerticalAlignment="Center"
-                       Margin="0,0,7,5" />
+                       Margin="0,0,7,0" />
             <ComboBox Width="132"
-                      Margin="0,0,0,5"
                       ItemsSource="{Binding ResultOrderChoices}"
                       DisplayMemberPath="Label"
                       SelectedValuePath="Value"
                       SelectedValue="{Binding ResultOrder}" />
-        </WrapPanel>
+          </StackPanel>
+        </Grid>
       </Border>
     </Grid>
   </Grid>

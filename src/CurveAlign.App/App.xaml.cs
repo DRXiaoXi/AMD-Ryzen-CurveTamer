@@ -101,7 +101,9 @@ public partial class App : Application
             };
         }
         base.OnStartup(e);
-        if (!AreStartupModesCompatible(bootApplyMode, screenshotRequest))
+        bool tray = TrayPolicy.IsTray(e.Args);
+        if ((!tray && e.Args.Contains(TrayPolicy.Argument, StringComparer.OrdinalIgnoreCase)) ||
+            !AreStartupModesCompatible(bootApplyMode, screenshotRequest))
         {
             Shutdown(2);
             return;
@@ -122,8 +124,8 @@ public partial class App : Application
                 : UiLanguage.English;
             _ = new NoticeWindow(
                 language == UiLanguage.ZhCn
-                    ? "CurveAlign 自动重启超时。旧进程尚未完全退出，请关闭它后手动重新打开软件。"
-                    : "CurveAlign could not finish restarting because the old process did not exit. Close it, then open CurveAlign manually.",
+                    ? "CurveTamer 自动重启超时。旧进程尚未完全退出，请关闭它后手动重新打开软件。"
+                    : "CurveTamer could not finish restarting because the old process did not exit. Close it, then open CurveTamer manually.",
                 language == UiLanguage.ZhCn ? "自动重启失败" : "Restart failed",
                 language,
                 NoticeKind.Error).ShowDialog();
@@ -135,13 +137,30 @@ public partial class App : Application
             Shutdown(2);
             return;
         }
-        if (!AcquireSingleInstance())
+        // The fixture suite uses synthetic data only. It must neither block nor
+        // displace an interactive session, a tray monitor or a boot apply.
+        bool screenshotSuite = screenshotRequest.IsValid && e.Args[screenshotIndex] == "--screenshot-suite";
+        bool acquired = screenshotSuite || AcquireSingleInstance();
+        // A slow boot apply can still own the mutex after the delayed logon trigger.
+        for (int retry = 0; tray && !acquired && retry < 15; retry++)
         {
+            _singleInstanceMutex?.Dispose();
+            _singleInstanceMutex = null;
+            await Task.Delay(TimeSpan.FromSeconds(1));
+            acquired = AcquireSingleInstance();
+        }
+        if (!acquired)
+        {
+            if (tray)
+            {
+                Shutdown();
+                return;
+            }
             if (bootApplyMode)
             {
                 await RecordBootFailureAsync(
                     new InvalidOperationException(
-                        "Another CurveAlign instance prevented the Windows startup task."));
+                        "Another CurveTamer instance prevented the Windows startup task."));
                 Shutdown(3);
                 return;
             }
@@ -162,7 +181,11 @@ public partial class App : Application
         try
         {
             if (!screenshotRequest.IsValid)
+            {
                 CurveAlign.Infrastructure.Persistence.LocalPaths.Prepare();
+                if (!screenshotRequest.IsPresent)
+                    CurveAlign.Infrastructure.Scheduling.SchedulerService.RecoverPower();
+            }
             components = ComponentDeployment.Prepare(
                 typeof(App).Assembly,
                 AppContext.BaseDirectory,
@@ -233,7 +256,10 @@ public partial class App : Application
             isScreenshotMode: screenshotRequest.IsValid);
         MainWindow = window;
         ShutdownMode = System.Windows.ShutdownMode.OnMainWindowClose;
-        window.Show();
+        if (tray)
+            await window.StartInTrayAsync();
+        else
+            window.Show();
         _interactiveMainWindowLifetimeEstablished = true;
         if (screenshotRequest.IsValid)
         {
@@ -241,7 +267,7 @@ public partial class App : Application
             try
             {
                 await window.InitializationCompleted.WaitAsync(TimeSpan.FromSeconds(15));
-                if (e.Args[screenshotIndex] == "--screenshot-suite")
+                if (screenshotSuite)
                 {
                     await SaveScreenshotSuiteAsync(window, path);
                     window.Close();
@@ -327,14 +353,14 @@ public partial class App : Application
             _bootApplyMode ||
             _screenshotMode)
             throw new InvalidOperationException(
-                "CurveAlign can restart only from its interactive main window.");
+                "CurveTamer can restart only from its interactive main window.");
         if (Interlocked.CompareExchange(
                 ref _interactiveRestartStarted,
                 1,
                 0) != 0)
         {
             throw new InvalidOperationException(
-                "A CurveAlign restart is already in progress.");
+                "A CurveTamer restart is already in progress.");
         }
 
         try
@@ -344,7 +370,7 @@ public partial class App : Application
                 !File.Exists(executablePath))
             {
                 throw new FileNotFoundException(
-                    "The running CurveAlign executable could not be started again.",
+                    "The running CurveTamer executable could not be started again.",
                     executablePath);
             }
             var startInfo = InteractiveRestart.BuildStartInfo(
@@ -353,7 +379,7 @@ public partial class App : Application
             using var process = Process.Start(startInfo);
             if (process is null)
                 throw new InvalidOperationException(
-                    "Windows did not start the replacement CurveAlign process.");
+                    "Windows did not start the replacement CurveTamer process.");
             Shutdown();
         }
         catch
@@ -475,6 +501,8 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        if (MainWindow is Views.MainWindow window)
+            window.ShutdownScheduling();
         if (_ownsSingleInstanceMutex)
         {
             try
@@ -538,6 +566,9 @@ public partial class App : Application
                 mainWindow.OpenTuningCheckupForScreenshot(narrow: true)),
             ("device-tuning-curves.png", mainWindow.OpenDeviceTuningCurveForScreenshot),
             ("silicon-quality-curves.png", mainWindow.OpenSiliconQualityCurveForScreenshot),
+            ("ccd-scheduler.png", () => mainWindow.OpenDialogForScreenshot("--screenshot-scheduler")),
+            ("sweet-spot.png", () => mainWindow.OpenDialogForScreenshot("--screenshot-sweet")),
+            ("sweet-spot-linear.png", () => mainWindow.OpenDialogForScreenshot("--screenshot-sweet-linear")),
             ("error.png", () => mainWindow.OpenDialogForScreenshot("--screenshot-error")),
             ("information.png", () => mainWindow.OpenDialogForScreenshot("--screenshot-information")),
             ("completion.png", () => mainWindow.OpenDialogForScreenshot("--screenshot-completion")),
@@ -548,6 +579,8 @@ public partial class App : Application
         foreach (var item in windows)
         {
             var window = item.Open();
+            if (window is CcdSchedulerWindow scheduler)
+                scheduler.VerifyFiltersForScreenshot();
             await Task.Delay(250);
             if (window is SettingsWindow settings && item.Name == "settings-about.png")
             {

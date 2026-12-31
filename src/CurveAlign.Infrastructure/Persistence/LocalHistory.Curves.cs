@@ -58,6 +58,7 @@ public sealed partial class LocalHistory
         using var statement = db.CreateCommand();
         statement.CommandText = """
             SELECT request,curves FROM sessions WHERE restored IS NOT NULL
+                AND json_extract(result,'$.EffectiveFmaxMhz')=$2
                 AND json_extract(restored,'$.FmaxMhz')=$2 AND status='complete' AND environment=$0
                 AND topology=$1 AND curves IS NOT NULL ORDER BY finished DESC, id
             """;

@@ -27,14 +27,6 @@ public partial class ProductOptionsView : UserControl
         _ = dialog.ShowDialog();
     }
 
-    private void CoFloor_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (!IsLoaded ||
-            _viewModel.IsScreenshotMode ||
-            _viewModel.SelectedCoFloorPreset != CoFloorPreset.Custom)
-            return;
-        var dialog = new CustomCoFloorWindow(_viewModel) { Owner = Window.GetWindow(this) };
-        _ = dialog.ShowDialog();
-    }
-
+    private void CoFloor_SelectionChanged(object sender, SelectionChangedEventArgs e) =>
+        CustomCoFloorWindow.OnPresetChanged(sender, e);
 }

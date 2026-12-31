@@ -11,11 +11,11 @@
     <ApplicationIcon>Assets\logo.ico</ApplicationIcon>
     <AssemblyName>AMD-Ryzen-CurveAlign</AssemblyName>
     <RootNamespace>CurveAlign.App</RootNamespace>
-    <Version>1.0.1</Version>
-    <FileVersion>1.0.1.0</FileVersion>
-    <AssemblyVersion>1.0.1.0</AssemblyVersion>
-    <AssemblyTitle>AMD Ryzen CurveAlign</AssemblyTitle>
-    <Product>AMD Ryzen CurveAlign</Product>
+    <Version>1.0</Version>
+    <FileVersion>1.0.0.0</FileVersion>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <AssemblyTitle>CurveTamer · 笔电也驯龙</AssemblyTitle>
+    <Product>CurveTamer · 笔电也驯龙</Product>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\CurveAlign.Core\CurveAlign.Core.csproj" />

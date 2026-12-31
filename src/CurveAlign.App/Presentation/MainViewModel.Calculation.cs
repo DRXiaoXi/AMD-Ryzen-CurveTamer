@@ -6,6 +6,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Text.Json;
 using CurveAlign.Core.Abstractions;
+using CurveAlign.Core.Application;
 using CurveAlign.Core.Configuration;
 using CurveAlign.Core.Domain;
 using CurveAlign.Infrastructure.Execution;
@@ -19,11 +20,37 @@ namespace CurveAlign.App.Presentation;
 
 public sealed partial class MainViewModel
 {
+    private int? ReadTestFmax()
+    {
+        if (!FmaxAvailable || _cpuProfile is not { Matched: true } ||
+            _cpuProfile.FmaxMhz != SelectedFmaxMhz)
+            throw new InvalidOperationException(L["test_fmax_changed"]);
+        if (_settings.SmuBackend == SmuBackendKind.Legacy)
+            return null;
+        if (!ApplicationFmaxAvailable)
+            throw new InvalidOperationException(L["application_fmax_unavailable"]);
+        if (AutomaticFmax)
+            return null;
+        if (!int.TryParse(TestFmaxInput, NumberStyles.None, CultureInfo.InvariantCulture, out var mhz))
+            throw new InvalidOperationException(L["test_fmax_invalid"]);
+        try
+        {
+            HardwareSafety.ValidateFmax(mhz);
+        }
+        catch (ArgumentOutOfRangeException error)
+        {
+            throw new InvalidOperationException(L["test_fmax_invalid"], error);
+        }
+        return mhz == SelectedFmaxMhz ? null : mhz;
+    }
+
     private async Task<AlignmentSessionResult> RunCalculationAsync(
         ProductSettings settings,
         IReadOnlyList<int> ranking,
         SensorOption selectedSensor,
         CalculationMode mode,
+        int? targetFmax,
+        int confirmedOriginal,
         CancellationToken cancellationToken)
     {
         LocalHistory.RequireClear();
@@ -49,20 +76,33 @@ public sealed partial class MainViewModel
             await resources.CurveBackend.GetOffsetsAsync(cancellationToken));
         var initialFmax = await resources.FrequencyBackend.GetFmaxAsync(
             cancellationToken);
+        if (initialFmax != confirmedOriginal ||
+            ((AutomaticFmax || targetFmax.HasValue) && (settings.SmuBackend != SmuBackendKind.Arca || !ApplicationFmaxAvailable)))
+            throw new InvalidOperationException(L["test_fmax_changed"]);
         var startedAt = DateTimeOffset.UtcNow;
         var request = new CalculationStartRequest(
             Guid.NewGuid().ToString("D"), mode,
             CreateCpu(resources.Cpu, resources.Topology, resources.CcdTopology, ranking),
             new CalculationHardwareState(initialOffsets, initialFmax),
-            CreateSettings(settings), settings.MeasureCurveSweep);
+            CreateSettings(settings), settings.MeasureCurveSweep, targetFmax, AutomaticFmax,
+            EnableSweetSpotUndervoltProbe: AutomaticFmax && settings.EnableSweetSpotUndervoltProbe);
         if (StandardFmaxLookup.Resolve(resources.Cpu.Model).FmaxMhz != catalogStandardFmax)
             throw new InvalidOperationException("Local CPU profile changed before execution.");
+        SweetSpotFrequencySampler? sampler = null;
+        if (request.EnableFmaxSweetSpotSweep)
+        {
+            var logical = _topology!.LogicalProcessors.ToDictionary(x => x.GlobalId);
+            var targets = request.Cpu.Cores.ToDictionary(c => c.PhysicalCoreId,
+                c => c.LogicalProcessorIds.Select(id => new ProcessorCoordinate(
+                    logical[id].Group, logical[id].ProcessorNumber)).ToArray());
+            sampler = new SweetSpotFrequencySampler(ArcaSmuPath, targets, _dotnetRoot);
+        }
         var executor = new CalculationHardwareExecutor(
             resources.CurveBackend,
             resources.FrequencyBackend,
             resources.VoltageProvider,
             resources.Workload,
-            combinedHardwareStateBackend: resources.CombinedHardwareStateBackend);
+            combinedHardwareStateBackend: resources.CombinedHardwareStateBackend, frequencySampler: sampler);
         var progress = new Progress<DecisionProgress>(
             ApplyCalculationProgress);
         var execution = await executor.RunAsync(
@@ -84,7 +124,14 @@ public sealed partial class MainViewModel
                     return response.Value;
                 },
                 progress,
-                cancellationToken);
+                cancellationToken,
+                async (decision, token) =>
+                {
+                    var selected = await _interaction.SelectSweetSpotAsync(decision, token);
+                    if (selected.HasValue)
+                        TestFmaxText = $"{selected} MHz";
+                    return selected;
+                });
         ValidateResultCode(execution.Result.ResultCode, L.Language);
         return ConvertResult(execution, request,
             resources.Cpu,
@@ -105,8 +152,8 @@ public sealed partial class MainViewModel
             throw new InvalidCalculationResultException(
                 resultCode,
                 language == UiLanguage.ZhCn
-                    ? "对齐结果全为零，未生成可应用配置。请核对 CPU 型号、标准 FMax 和传感器读数。"
-                    : "All alignment offsets are zero. No configuration was created. Check the CPU model, standard FMax and sensor readings.");
+                    ? "对齐结果全为零，未生成可应用配置。请核对 CPU 型号、测试 FMax 和传感器读数。"
+                    : "All alignment offsets are zero. No configuration was created. Check the CPU model, test FMax and sensor readings.");
         }
 
         throw new InvalidDataException(
@@ -247,12 +294,17 @@ public sealed partial class MainViewModel
 
     private void ApplyCalculationProgress(DecisionProgress update)
     {
+        // Progress<T> posts asynchronously. A late update must not replace the final outcome.
+        if (_hasTerminalPhase || !IsBusy)
+            return;
         Progress = checked((int)Math.Round(
             Math.Clamp(update.ProgressPercent, 0, 100),
             MidpointRounding.AwayFromZero));
         SampleProgressText = $"{Progress}%";
         PhaseText = update.StageCode switch
         {
+            "fmax_sweet_spot_sweep" => L.Format("sweet_measuring", update.CurrentOffset ?? 0),
+            "sweet_spot_decision" => L["sweet_title"],
             "curve_sweep" => L.Language == UiLanguage.ZhCn ? "测量调校曲线" : "Measuring tuning curves",
             "zero_offset_baseline" => L["zero_offset_baseline"],
             "ranking_baseline" => L.Language == UiLanguage.ZhCn
@@ -296,7 +348,7 @@ public sealed partial class MainViewModel
         if (update.ReferenceMicrovolts is long reference && reference > 0)
             ReferenceVoltageText = $"{reference / 1_000_000d:F4} V";
         LightLoadText = update.StageCode is "complete" or "abort" or
-            "voltage_limit_decision"
+            "voltage_limit_decision" or "sweet_spot_decision"
             ? L["stopped"]
             : L["running"];
     }
@@ -317,7 +369,8 @@ public sealed partial class MainViewModel
             if (archive is { Session: { Status: "complete", Finished: { } ended }, Result: { } result, Restored: { } verified })
             {
                 var cpu = archive.Request.Cpu;
-                var windows = archive.Steps.Where(step => step.Decision is MeasureVoltageWindowDecision)
+                var windows = archive.Steps.Where(step => step.Decision is MeasureVoltageWindowDecision &&
+                    step.Evidence is VoltageWindowEvidence { Samples.Count: > 0 })
                     .Select(step => new CapturedMeasurementWindow((MeasureVoltageWindowDecision)step.Decision,
                         (VoltageWindowEvidence)step.Evidence, step.Recorded)).ToArray();
                 var execution = new CalculationExecutionResult(Guid.Parse(id), archive.Session.Started, result,
@@ -429,7 +482,9 @@ public sealed partial class MainViewModel
             RestoredOffsets = new Dictionary<int, int>(execution.RestoredOffsets),
             RestoreTargetFmaxMhz = execution.RestoredFmaxMhz,
             RestoredFmaxMhz = execution.RestoredFmaxMhz,
-            FmaxRestoreSource = "local_catalog",
+            SweetSpot = local.SweetSpot,
+            FmaxRestoreSource = local.EffectiveFmaxMhz != StandardFmaxLookup.Resolve(request.Cpu.Model).FmaxMhz
+                ? "pre_run" : "local_catalog",
             CcdCount = request.Cpu.CcdCount,
             CcdResults = ccdResults,
             ZeroOffsetBaselines = zeroBaselines,
@@ -496,6 +551,7 @@ public sealed partial class MainViewModel
         "matched" => MatchStatus.Matched,
         "nearest_match" => MatchStatus.NearestMatch,
         "limit_reached" => MatchStatus.LimitReached,
+        "voltage_floor_reached" => MatchStatus.VoltageFloorReached,
         "measurement_unstable" => MatchStatus.MeasurementUnstable,
         "sensor_failure" => MatchStatus.SensorFailure,
         "cancelled" => MatchStatus.Cancelled,

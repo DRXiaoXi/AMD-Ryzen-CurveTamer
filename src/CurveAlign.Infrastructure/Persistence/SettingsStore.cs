@@ -41,7 +41,7 @@ public sealed class SettingsStore
         foreach (var name in new[] { "ui_language", "smu_backend", "voltage_source", "sampling_preset",
             "sample_interval_ms", "sample_window_seconds", "settle_time_seconds", "voltage_tolerance_v",
             "co_floor_preset", "minimum_co_offset", "use_measured_ranking", "use_internal_workload",
-            "enable_voltage_limit_test" })
+            "enable_voltage_limit_test", "enable_sweet_spot_undervolt_probe" })
         {
             if (root.TryGetPropertyValue(name, out var value) && value is not null)
                 allowed.Add(name, value.DeepClone());
@@ -77,7 +77,7 @@ public sealed class SettingsStore
             merged[pair.Key] = pair.Value!.DeepClone();
         var imported = merged.Deserialize<ProductSettings>(JsonOptions) ?? throw new InvalidDataException();
         imported.Validate();
-        return imported;
+        return SamplingProfiles.NormalizeCoFloor(imported);
     }
 
     public async Task<ProductSettings> LoadAsync(CancellationToken cancellationToken)
@@ -121,7 +121,7 @@ public sealed class SettingsStore
             var settings = root.Deserialize<ProductSettings>(JsonOptions) ??
                            new ProductSettings();
             settings.Validate();
-            return settings;
+            return SamplingProfiles.NormalizeCoFloor(settings);
         }
         catch (Exception exception) when (
             exception is JsonException or ArgumentException or IOException)

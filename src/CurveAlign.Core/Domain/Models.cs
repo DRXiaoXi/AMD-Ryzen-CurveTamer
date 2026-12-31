@@ -231,6 +231,7 @@ public sealed record AlignmentSessionResult(
     // live FMax observed immediately before this run, not necessarily the
     // value selected as the post-run restore target.
     public int? PreRunFmaxMhz => OriginalFmaxMhz;
+    public CurveAlign.Calculation.Engine.SweetSpotResult? SweetSpot { get; init; }
     public int? RestoreTargetFmaxMhz { get; init; }
     public int? RestoredFmaxMhz { get; init; }
     public string FmaxRestoreSource { get; init; } = "not_applicable";

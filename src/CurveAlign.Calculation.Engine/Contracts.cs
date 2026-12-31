@@ -66,7 +66,15 @@ public sealed record CalculationStartRequest(
     CalculationCpu Cpu,
     CalculationHardwareState InitialHardware,
     CalculationSettings Settings,
-    bool MeasureCurveSweep = false);
+    bool MeasureCurveSweep = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    int? TargetFmaxMhz = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    bool EnableFmaxSweetSpotSweep = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    double? SweetSpotMinimumFrequencyRatio = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    bool EnableSweetSpotUndervoltProbe = false);
 
 public sealed record CalculationState(
     string AlgorithmVersion,
@@ -89,6 +97,7 @@ public sealed record DecisionProgress(
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]
 [JsonDerivedType(typeof(MeasureVoltageWindowDecision), "measure_voltage_window")]
 [JsonDerivedType(typeof(AwaitUserDecisionDecision), "await_user_decision")]
+[JsonDerivedType(typeof(AwaitSweetSpotDecision), "await_sweet_spot")]
 [JsonDerivedType(typeof(CompleteDecision), "complete")]
 [JsonDerivedType(typeof(AbortDecision), "abort")]
 public abstract record EngineDecision(
@@ -143,6 +152,8 @@ public sealed record RawVoltageSample(
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]
 [JsonDerivedType(typeof(VoltageWindowEvidence), "voltage_window")]
+[JsonDerivedType(typeof(SweetSpotSelectionEvidence), "sweet_spot_selection")]
+[JsonDerivedType(typeof(FmaxWriteRejectedEvidence), "fmax_write_rejected")]
 [JsonDerivedType(typeof(UserDecisionEvidence), "user_decision")]
 public abstract record CalculationEvidence(string Token);
 
@@ -152,7 +163,9 @@ public sealed record VoltageWindowEvidence(
     int? ActualFmaxMhz,
     int PhysicalCoreId,
     int LogicalProcessorId,
-    IReadOnlyList<RawVoltageSample> Samples)
+    IReadOnlyList<RawVoltageSample> Samples,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    double? EffectiveFrequencyMhz = null)
     : CalculationEvidence(Token);
 
 public sealed record UserDecisionEvidence(
@@ -244,4 +257,65 @@ public sealed record CalculationResult(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     IReadOnlyList<VoltageLimitProfileResult>? VoltageLimitProfiles,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    string? ResultCode = null);
+    string? ResultCode = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    SweetSpotResult? SweetSpot = null);
+
+public sealed record AwaitSweetSpotDecision(
+    string Token, long Sequence, DecisionProgress Progress,
+    SweetSpotResult Report, int DefaultFmaxMhz)
+    : EngineDecision(Token, Sequence, Progress);
+
+public sealed record SweetSpotSelectionEvidence(
+    string Token, bool Confirmed, int? SelectedFmaxMhz = null)
+    : CalculationEvidence(Token);
+
+// Only for a confirmed lower-bound rejection, never an unknown I/O failure.
+public sealed record FmaxWriteRejectedEvidence(
+    string Token, int RequestedFmaxMhz, int ActualFmaxMhz,
+    IReadOnlyDictionary<int, int> ActualOffsets,
+    int PhysicalCoreId, int LogicalProcessorId)
+    : CalculationEvidence(Token);
+
+public sealed record SweetSpotPoint(
+    int CcdId, int RequestedFmaxMhz, int ActualFmaxMhz,
+    double? EffectiveFrequencyMhz, double VoltageMicrovolts,
+    double? SlopeMvPer100Mhz, double RelativeDynamicPower, bool IsLimited,
+    bool IsSaturated = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    double? MarginalPowerCost = null);
+
+[JsonConverter(typeof(JsonStringEnumConverter<SweetSpotPreset>))]
+public enum SweetSpotPreset { Quiet, Balanced, Performance }
+
+public sealed record SweetSpotRecommendation(
+    SweetSpotPreset Preset, int FmaxMhz, int FrequencyReductionMhz,
+    double FrequencyReductionPercent, double? VoltageReductionMv,
+    double? DynamicPowerReductionPercent, int LimitingCcdId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    double? MarginalPowerCost = null);
+
+public sealed record CcdSweetSpotResult(
+    int CcdId, int ReferenceCoreId, IReadOnlyList<SweetSpotPoint> Points,
+    int? KneeFmaxMhz, IReadOnlyList<SweetSpotRecommendation> Recommendations,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyList<SweetSpotPoint>? ProbePoints = null)
+{
+    public bool NoDistinctKnee => KneeFmaxMhz is null;
+}
+
+public sealed record SweetSpotResult(
+    int StandardFmaxMhz, int MinimumScannedFmaxMhz, int LimitingCcdId,
+    IReadOnlyList<CcdSweetSpotResult> CcdResults,
+    IReadOnlyList<SweetSpotRecommendation> Recommendations,
+    int? SelectedFmaxMhz, string? StopReason,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    int? ProbeOffset = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    bool UsesProbe = false)
+{
+    public IReadOnlyList<SweetSpotPoint> ActivePoints(CcdSweetSpotResult ccd) =>
+        UsesProbe ? ccd.ProbePoints! : ccd.Points;
+
+    public bool NoDistinctKnee => CcdResults.All(ccd => ccd.NoDistinctKnee);
+}

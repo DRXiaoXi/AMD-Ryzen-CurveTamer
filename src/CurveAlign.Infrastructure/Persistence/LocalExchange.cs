@@ -151,7 +151,8 @@ public sealed partial class LocalHistory
                     var id = core.GetProperty("physical_core_id").GetInt32();
                     if (!current.CoreToCcd.TryGetValue(id, out var die) || die != ccd ||
                         !values.TryAdd(id, core.GetProperty("offset").GetInt32()) ||
-                        core.GetProperty("status").GetString() is not ("matched" or "nearest_match" or "limit_reached"))
+                        core.GetProperty("status").GetString() is not
+                            ("matched" or "nearest_match" or "limit_reached" or "voltage_floor_reached"))
                         return reports;
                 }
             }

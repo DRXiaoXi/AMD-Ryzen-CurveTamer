@@ -11,6 +11,11 @@ public sealed record CommandResult(
     string StandardOutput,
     string StandardError);
 
+internal sealed class CommandExitException(int code, string error) : Exception(error)
+{
+    internal int ExitCode { get; } = code;
+}
+
 public static class ProcessRunner
 {
     public static ProcessStartInfo CreateStartInfo(
@@ -100,7 +105,7 @@ public static class ProcessRunner
         if (process.ExitCode != 0)
             throw new BackendException(
                 $"{Path.GetFileName(executable)} exited with code {process.ExitCode}: " +
-                standardError.Trim());
+                standardError.Trim(), new CommandExitException(process.ExitCode, standardError.Trim()));
         return new CommandResult(
             [executable, .. arguments],
             standardOutput,

@@ -36,8 +36,9 @@
               Width="36"
               Height="36"
               CornerRadius="8"
-              Background="#0D182B">
-        <Image Source="/Assets/logo.png" Width="31" Height="31" />
+              Background="Transparent">
+        <Image Source="/Assets/logo.png" Width="36" Height="36"
+               RenderOptions.BitmapScalingMode="HighQuality" SnapsToDevicePixels="True" />
       </Border>
     </Grid>
 
@@ -128,6 +129,9 @@
                                Foreground="#5271A8" />
                   </StackPanel>
                   <StackPanel Grid.Column="1">
+                    <CheckBox x:Name="ProbeCheck" FontWeight="SemiBold" />
+                    <TextBlock x:Name="ProbeDescription" Margin="0,5,0,12"
+                               FontSize="12" Foreground="#46566F" TextWrapping="Wrap" />
                     <CheckBox x:Name="CurveSweepCheck"
                               FontWeight="SemiBold" />
                     <TextBlock x:Name="CurveSweepDescription"
@@ -214,16 +218,21 @@
         <TabItem Header="关于 / About">
           <ScrollViewer VerticalScrollBarVisibility="Auto"
                         HorizontalScrollBarVisibility="Disabled">
-            <StackPanel Margin="21,16"
+            <StackPanel Margin="21,10"
                         TextElement.Foreground="{StaticResource TextBrush}">
-              <StackPanel Orientation="Horizontal">
+              <Grid>
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="Auto" />
+                  <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
                 <Border Width="52"
                         Height="52"
                         CornerRadius="11"
-                        Background="#0D182B">
-                  <Image Source="/Assets/logo.png" Width="45" Height="45" />
+                        Background="Transparent">
+                  <Image Source="/Assets/logo.png" Width="52" Height="52"
+                         RenderOptions.BitmapScalingMode="HighQuality" SnapsToDevicePixels="True" />
                 </Border>
-                <StackPanel Margin="14,1,0,0">
+                <StackPanel Grid.Column="1" Margin="14,1,0,0">
                   <StackPanel Orientation="Horizontal">
                     <TextBlock Text="{x:Static core:ProductInfo.DisplayName}"
                                FontSize="23"
@@ -242,13 +251,13 @@
                                  Foreground="{StaticResource PrimaryBrush}" />
                     </Border>
                   </StackPanel>
-                  <TextBlock Text="Per-core Curve Optimizer tuning"
+                  <TextBlock x:Name="AboutSubtitle" TextWrapping="Wrap"
                              Margin="0,3,0,0"
                              Foreground="{StaticResource MutedBrush}" />
                 </StackPanel>
-              </StackPanel>
+              </Grid>
 
-              <Border Margin="0,12,0,0"
+              <Border Margin="0,8,0,0"
                       Padding="14,7"
                       CornerRadius="8"
                       Background="#F8FAFD"
@@ -256,33 +265,43 @@
                       BorderThickness="1">
                 <Grid>
                   <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="120" />
+                    <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                   </Grid.ColumnDefinitions>
                   <Grid.RowDefinitions>
-                    <RowDefinition Height="26" />
-                    <RowDefinition Height="26" />
-                    <RowDefinition Height="26" />
-                    <RowDefinition Height="26" />
-                    <RowDefinition Height="26" />
+                    <RowDefinition Height="Auto" MinHeight="22" />
+                    <RowDefinition Height="Auto" MinHeight="22" />
+                    <RowDefinition Height="Auto" MinHeight="22" />
+                    <RowDefinition Height="Auto" MinHeight="22" />
+                    <RowDefinition Height="Auto" MinHeight="22" />
+                    <RowDefinition Height="Auto" MinHeight="22" />
+                    <RowDefinition Height="Auto" MinHeight="22" />
                   </Grid.RowDefinitions>
-                  <TextBlock Text="作者与维护者" Foreground="{StaticResource MutedBrush}" />
-                  <TextBlock Grid.Column="1" Text="Terry577" FontWeight="SemiBold" />
-                  <TextBlock Grid.Row="1" Text="支持平台" Foreground="{StaticResource MutedBrush}" />
-                  <TextBlock Grid.Row="1" Grid.Column="1" Text="Windows 10/11 x64 · .NET 10 LTS · WPF" />
-                  <TextBlock Grid.Row="2" Text="SMU 后端" Foreground="{StaticResource MutedBrush}" />
+                  <TextBlock x:Name="AuthorLabel" Margin="0,0,16,0" Foreground="{StaticResource MutedBrush}" />
+                  <TextBlock Grid.Column="1" x:Name="AuthorText" TextWrapping="Wrap" FontWeight="SemiBold" />
+                  <TextBlock Grid.Row="1" x:Name="PlatformLabel" Margin="0,0,16,0" Foreground="{StaticResource MutedBrush}" />
+                  <TextBlock Grid.Row="1" Grid.Column="1" TextWrapping="Wrap" Text="Windows 10/11 x64 · .NET 10 LTS · WPF" />
+                  <TextBlock Grid.Row="2" x:Name="BackendLabel" Margin="0,0,16,0" Foreground="{StaticResource MutedBrush}" />
                   <TextBlock x:Name="BackendVersionText" TextWrapping="Wrap" Grid.Row="2" Grid.Column="1" />
-                  <TextBlock Grid.Row="3" Text="构建信息" Foreground="{StaticResource MutedBrush}" />
+                  <TextBlock Grid.Row="3" x:Name="BuildLabel" Margin="0,0,16,0" Foreground="{StaticResource MutedBrush}" />
                   <TextBlock Grid.Row="3" Grid.Column="1"
                              Text="GPLv3 · Offline" TextWrapping="Wrap" />
-                  <TextBlock Grid.Row="4" Text="许可 / License" Foreground="{StaticResource MutedBrush}" />
-                  <Button Grid.Row="4" Grid.Column="1" HorizontalAlignment="Left"
+                  <TextBlock Grid.Row="4" x:Name="RepositoryLabel" Margin="0,0,16,0" Foreground="{StaticResource MutedBrush}" />
+                  <TextBlock Grid.Row="4" Grid.Column="1" TextWrapping="Wrap">
+                    <Hyperlink Click="OpenRepository_Click">github.com/DRXiaoXi/AMD-Ryzen-CurveTamer</Hyperlink>
+                  </TextBlock>
+                  <TextBlock Grid.Row="5" x:Name="BilibiliLabel" Margin="0,0,16,0" Foreground="{StaticResource MutedBrush}" />
+                  <TextBlock Grid.Row="5" Grid.Column="1" TextWrapping="Wrap">
+                    <Hyperlink Click="OpenBilibili_Click">space.bilibili.com/630440925</Hyperlink>
+                  </TextBlock>
+                  <TextBlock Grid.Row="6" Text="许可 / License" Margin="0,0,16,0" Foreground="{StaticResource MutedBrush}" />
+                  <Button Grid.Row="6" Grid.Column="1" HorizontalAlignment="Left"
                           Click="OpenLicense_Click" Padding="8,3"
                           Content="许可与源码 / Licenses and source" />
                 </Grid>
               </Border>
 
-              <Border Margin="0,9,0,0"
+              <Border Margin="0,6,0,0"
                       Padding="14,8"
                       CornerRadius="8"
                       Background="#F3F7FF"
@@ -291,8 +310,9 @@
                 <TextBlock x:Name="BackendSafetyText" TextWrapping="Wrap" />
               </Border>
 
-              <TextBlock Margin="0,9,0,0"
-                         Text="Copyright © 2026 Terry577 · Independent project, unaffiliated with AMD."
+              <TextBlock Margin="0,6,0,0"
+                         TextWrapping="Wrap"
+                         Text="Copyright © 2026 Terry577 · Fork maintained by 逐梦之子-晓夕 · Independent project, unaffiliated with AMD."
                          Foreground="{StaticResource MutedBrush}" />
             </StackPanel>
           </ScrollViewer>

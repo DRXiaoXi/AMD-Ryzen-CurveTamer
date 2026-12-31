@@ -44,6 +44,7 @@ scripts/Inspect/Inspect.csproj
 scripts/Inspect/Program.cs
 scripts/Inspect/packages.lock.json
 scripts/WindowsSafety.cs
+scripts/build_installer.py
 scripts/build_windows.py
 scripts/check_offline.py
 scripts/check_signing.py
@@ -52,6 +53,7 @@ scripts/check_windows_ui.py
 scripts/distribution.py
 scripts/index_sources.py
 scripts/inputs.json
+scripts/installer/CurveTamer.iss
 scripts/prepare_inputs.py
 scripts/prepare_legacy.py
 scripts/restore_backup.py
@@ -70,6 +72,7 @@ src/CurveAlign.App/Presentation/Localization.cs
 src/CurveAlign.App/Presentation/MainViewModel.Calculation.cs
 src/CurveAlign.App/Presentation/MainViewModel.HardwareActivity.cs
 src/CurveAlign.App/Presentation/MainViewModel.Recovery.cs
+src/CurveAlign.App/Presentation/MainViewModel.Scheduling.cs
 src/CurveAlign.App/Presentation/MainViewModel.TuningCheckup.cs
 src/CurveAlign.App/Presentation/MainViewModel.cs
 src/CurveAlign.App/Presentation/MarkdownDocumentRenderer.cs
@@ -80,8 +83,11 @@ src/CurveAlign.App/Presentation/TuningCheckupViewModel.cs
 src/CurveAlign.App/Presentation/ViewModels.cs
 src/CurveAlign.App/Properties/AssemblyInfo.cs
 src/CurveAlign.App/Startup/BootConfigurationRunner.cs
+src/CurveAlign.App/Startup/CcdTrayTask.cs
 src/CurveAlign.App/Startup/InteractiveRestart.cs
 src/CurveAlign.App/Startup/WindowsStartupTaskManager.cs
+src/CurveAlign.App/Views/CcdSchedulerWindow.xaml
+src/CurveAlign.App/Views/CcdSchedulerWindow.xaml.cs
 src/CurveAlign.App/Views/ConfirmationWindow.xaml
 src/CurveAlign.App/Views/ConfirmationWindow.xaml.cs
 src/CurveAlign.App/Views/CustomCoFloorWindow.xaml
@@ -96,6 +102,7 @@ src/CurveAlign.App/Views/DeviceTuningCurveWindow.xaml.cs
 src/CurveAlign.App/Views/ExchangeDialogs.cs
 src/CurveAlign.App/Views/HardwareInfoWindow.xaml
 src/CurveAlign.App/Views/HardwareInfoWindow.xaml.cs
+src/CurveAlign.App/Views/MainWindow.Tray.cs
 src/CurveAlign.App/Views/MainWindow.xaml
 src/CurveAlign.App/Views/MainWindow.xaml.cs
 src/CurveAlign.App/Views/NoticeWindow.xaml
@@ -110,6 +117,7 @@ src/CurveAlign.App/Views/ResultApplicationSourceView.xaml
 src/CurveAlign.App/Views/ResultApplicationSourceView.xaml.cs
 src/CurveAlign.App/Views/ResultApplicationWindow.xaml
 src/CurveAlign.App/Views/ResultApplicationWindow.xaml.cs
+src/CurveAlign.App/Views/SchedulerTrayIcon.cs
 src/CurveAlign.App/Views/SettingsWindow.xaml
 src/CurveAlign.App/Views/SettingsWindow.xaml.cs
 src/CurveAlign.App/Views/SiliconQualityChart.cs
@@ -118,6 +126,8 @@ src/CurveAlign.App/Views/SiliconQualityCurveButtonView.xaml.cs
 src/CurveAlign.App/Views/SiliconQualityCurveWindow.xaml
 src/CurveAlign.App/Views/SiliconQualityCurveWindow.xaml.cs
 src/CurveAlign.App/Views/SmoothWindow.cs
+src/CurveAlign.App/Views/SweetSpotWindow.xaml
+src/CurveAlign.App/Views/SweetSpotWindow.xaml.cs
 src/CurveAlign.App/Views/TuningCheckupButtonView.xaml
 src/CurveAlign.App/Views/TuningCheckupButtonView.xaml.cs
 src/CurveAlign.App/Views/TuningCheckupSparkline.cs
@@ -131,6 +141,7 @@ src/CurveAlign.Calculation.Engine/CalculationEngine.Alignment.cs
 src/CurveAlign.Calculation.Engine/CalculationEngine.Contribution.cs
 src/CurveAlign.Calculation.Engine/CalculationEngine.Protocol.cs
 src/CurveAlign.Calculation.Engine/CalculationEngine.Result.cs
+src/CurveAlign.Calculation.Engine/CalculationEngine.SweetSpot.cs
 src/CurveAlign.Calculation.Engine/CalculationEngine.VoltageLimit.cs
 src/CurveAlign.Calculation.Engine/CalculationEngine.cs
 src/CurveAlign.Calculation.Engine/Contracts.cs
@@ -140,6 +151,7 @@ src/CurveAlign.Calculation.Engine/EngineState.cs
 src/CurveAlign.Calculation.Engine/MeasurementMath.cs
 src/CurveAlign.Calculation.Engine/StandardFmaxLookup.cs
 src/CurveAlign.Calculation.Engine/StandardFmaxPolicy.cs
+src/CurveAlign.Calculation.Engine/SweetSpotPolicy.cs
 src/CurveAlign.Calculation.Engine/packages.lock.json
 src/CurveAlign.Core/Abstractions/HardwarePorts.cs
 src/CurveAlign.Core/Abstractions/HeavyWorkloadPorts.cs
@@ -181,6 +193,7 @@ src/CurveAlign.Infrastructure/Persistence/LocalHistory.Backup.cs
 src/CurveAlign.Infrastructure/Persistence/LocalHistory.Curves.cs
 src/CurveAlign.Infrastructure/Persistence/LocalHistory.Recovery.cs
 src/CurveAlign.Infrastructure/Persistence/LocalHistory.References.cs
+src/CurveAlign.Infrastructure/Persistence/LocalHistory.Scheduling.cs
 src/CurveAlign.Infrastructure/Persistence/LocalHistory.Sessions.cs
 src/CurveAlign.Infrastructure/Persistence/LocalHistory.cs
 src/CurveAlign.Infrastructure/Persistence/LocalModels.cs
@@ -191,10 +204,16 @@ src/CurveAlign.Infrastructure/Persistence/SettingsStore.cs
 src/CurveAlign.Infrastructure/Persistence/TuningCheckupReportStore.cs
 src/CurveAlign.Infrastructure/Processes/ProcessRunner.cs
 src/CurveAlign.Infrastructure/Properties/AssemblyInfo.cs
+src/CurveAlign.Infrastructure/Scheduling/PowerGuard.cs
+src/CurveAlign.Infrastructure/Scheduling/Scheduler.cs
+src/CurveAlign.Infrastructure/Scheduling/SchedulerService.cs
+src/CurveAlign.Infrastructure/Scheduling/SchedulerTopology.cs
+src/CurveAlign.Infrastructure/Scheduling/WindowsProcesses.cs
 src/CurveAlign.Infrastructure/Sensors/ArcaHeavyWorkloadTelemetryProvider.cs
 src/CurveAlign.Infrastructure/Sensors/ArcaSystemTelemetryProvider.cs
 src/CurveAlign.Infrastructure/Sensors/SensorHelperClient.cs
 src/CurveAlign.Infrastructure/Sensors/SmuVcoreVoltageProvider.cs
+src/CurveAlign.Infrastructure/Sensors/SweetSpotFrequencySampler.cs
 src/CurveAlign.Infrastructure/Smu/HardwareCcdTopologyBuilder.cs
 src/CurveAlign.Infrastructure/Smu/HardwareInfo.cs
 src/CurveAlign.Infrastructure/Smu/LegacyBackendFiles.cs
@@ -227,6 +246,18 @@ src/CurveAlign.WorkloadHelper/Properties/AssemblyInfo.cs
 src/CurveAlign.WorkloadHelper/Protocol.cs
 src/CurveAlign.WorkloadHelper/app.manifest
 src/CurveAlign.WorkloadHelper/packages.lock.json
+tests/CcdSchedulerTests.cs
+tests/CoFloorTests.cs
+tests/CompactStatusTests.cs
+tests/CurveAlign.Tests.csproj
+tests/SweetSpotEngineTests.cs
+tests/SweetSpotIntegrationTests.cs
+tests/SweetSpotPolicyTests.cs
+tests/SweetSpotProbeTests.cs
+tests/TestFmaxTests.cs
+tests/TrayTests.cs
+tests/VoltageFloorTests.cs
+tests/packages.lock.json
 third_party/Arca.LICENSE
 third_party/Directory.Build.props
 third_party/PawnIO.Modules-0.2.2/AMDFamily0F.p

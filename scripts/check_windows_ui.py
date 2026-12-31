@@ -15,7 +15,7 @@ EXPECTED = set("""
     settings-general settings-about settings-changelog settings-history settings-backup
     license notices source confirmation hardware-info result-application tuning-checkup
     tuning-checkup-narrow device-tuning-curves silicon-quality-curves error information
-    completion phrase sampling co-floor
+    completion phrase sampling co-floor sweet-spot sweet-spot-linear ccd-scheduler
 """.split())
 
 

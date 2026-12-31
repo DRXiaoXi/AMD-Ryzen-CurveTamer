@@ -396,7 +396,7 @@ public static partial class WindowsSystemProbe
     internal static bool IsUnsupportedNumaNodeExRequest(int nativeErrorCode) =>
         nativeErrorCode is ErrorInvalidParameter or ErrorNotSupported or ErrorGenFailure;
 
-    private static byte[] ReadRelationshipBuffer(int relationship)
+    internal static byte[] ReadRelationshipBuffer(int relationship)
     {
         const int maximumAttempts = 4;
         for (var attempt = 1; attempt <= maximumAttempts; attempt++)

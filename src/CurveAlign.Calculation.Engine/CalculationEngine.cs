@@ -25,9 +25,13 @@ public sealed partial class CalculationEngine
     {
         ArgumentNullException.ThrowIfNull(request);
         var normalized = ValidateAndNormalize(request);
-        if (!StandardFmaxPolicy.TryResolve(normalized.Cpu.Model, out var restoreFmax))
+        if (!StandardFmaxPolicy.TryResolve(normalized.Cpu.Model, out var standardFmax))
             throw new ArgumentException("No matching local CPU profile.", nameof(request));
-        var effectiveFmax = restoreFmax;
+        var effectiveFmax = normalized.TargetFmaxMhz is int target
+            ? StandardFmaxPolicy.ValidateFmax(target)
+            : standardFmax;
+        var restoreFmax = effectiveFmax == standardFmax
+            ? standardFmax : normalized.InitialHardware.FmaxMhz;
         if (request.MeasureCurveSweep)
             ValidateContributionSweep(BuildSweep(effectiveFmax));
         var state = new EngineState
@@ -41,6 +45,8 @@ public sealed partial class CalculationEngine
             Sequence = 0,
             Revision = 0,
         };
+        if (request.EnableFmaxSweetSpotSweep)
+            StartSweetSpot(state, standardFmax);
         return IssueNext(state);
     }
 
@@ -70,6 +76,12 @@ public sealed partial class CalculationEngine
             {
                 case VoltageWindowEvidence voltage:
                     ConsumeVoltageEvidence(current, voltage);
+                    break;
+                case FmaxWriteRejectedEvidence rejection:
+                    ConsumeFmaxRejection(current, rejection);
+                    break;
+                case SweetSpotSelectionEvidence selection:
+                    ConsumeSweetSpotSelection(current, selection);
                     break;
                 case UserDecisionEvidence decision:
                     ConsumeUserDecision(current, decision);
@@ -131,6 +143,11 @@ public sealed partial class CalculationEngine
         ArgumentNullException.ThrowIfNull(request.Settings);
         if (!Enum.IsDefined(request.Mode))
             throw new ArgumentException("Unsupported calculation mode.", nameof(request));
+        if (request.EnableFmaxSweetSpotSweep && request.TargetFmaxMhz.HasValue)
+            throw new ArgumentException("Choose either automatic or manual FMax.", nameof(request));
+        if (request.SweetSpotMinimumFrequencyRatio is double ratio &&
+            (!double.IsFinite(ratio) || ratio is <= 0 or > 1))
+            throw new ArgumentOutOfRangeException(nameof(request));
         ValidateCpu(request.Cpu);
         ValidateSettings(request.Settings);
         var expectedIds = request.Cpu.Cores
@@ -154,6 +171,7 @@ public sealed partial class CalculationEngine
         return request with
         {
             Cpu = cpu,
+            EnableSweetSpotUndervoltProbe = request.EnableFmaxSweetSpotSweep && request.EnableSweetSpotUndervoltProbe,
             InitialHardware = request.InitialHardware with
             {
                 Offsets = request.InitialHardware.Offsets

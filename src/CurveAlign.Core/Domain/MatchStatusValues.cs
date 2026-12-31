@@ -8,6 +8,7 @@ public static class MatchStatusValues
         MatchStatus.Matched => "matched",
         MatchStatus.NearestMatch => "nearest_match",
         MatchStatus.LimitReached => "limit_reached",
+        MatchStatus.VoltageFloorReached => "voltage_floor_reached",
         MatchStatus.MeasurementUnstable => "measurement_unstable",
         MatchStatus.SensorFailure => "sensor_failure",
         MatchStatus.Cancelled => "cancelled",

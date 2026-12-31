@@ -5,6 +5,7 @@ using CurveAlign.App.Presentation;
 using CurveAlign.App.Startup;
 using CurveAlign.Core;
 using CurveAlign.Calculation.Engine;
+using CurveAlign.Core.Configuration;
 using CurveAlign.Core.Abstractions;
 using CurveAlign.Core.Domain;
 using CurveAlign.Core.Application;
@@ -31,6 +32,12 @@ catch (Exception ex)
 
 static async Task RunTests()
 {
+    var defaults = new ProductSettings();
+    Expect(defaults.CoFloorPreset == CoFloorPreset.Low && defaults.ToAlgorithmSettings().MinimumOffset == -20,
+        "laptop default CO floor");
+    Expect(SamplingProfiles.CoFloor(CoFloorPreset.Low) == -20 &&
+        SamplingProfiles.CoFloor(CoFloorPreset.Medium) == -30 &&
+        SamplingProfiles.CoFloor(CoFloorPreset.High) == -40, "laptop CO floor presets");
     var isolated = Path.Combine(AppContext.BaseDirectory, "synthetic", "CurveAlign", "Local");
     Expect(LocalPaths.Root == isolated && !Directory.Exists(isolated), "new isolated data directory");
     // Check task XML and snapshot identity without registering a task or touching hardware.
@@ -86,17 +93,23 @@ static async Task RunTests()
     }
 
     foreach (var scenario in new[] {
-        "original", "standard", "split", "sweep", "dual", "ranking", "keep", "cancel-prompt", "timeout",
+        "custom", "custom-sweep", "custom-cancel", "custom-limit", "custom-wait-stop", "custom-invalid",
+        "original", "standard", "split", "sweep", "dual", "ranking", "keep", "cancel-prompt", "measurement-timeout",
         "cancel-window", "sensor", "drift", "stale", "retry", "cancel-terminal", "cancel-standard",
+        "sweet", "sweet-cancel", "sweet-wait-stop", "sweet-clamp", "sweet-reject", "sweet-unknown",
+        "sweet-probe", "sweet-floor4250", "sweet-floor4300", "sweet-recheck",
+        "sweet-drift", "sweet-limit", "sweet-late", "sweet-split", "sweet-invalid",
         "invalid", "preset", "stop-failure", "unverified"
     })
     {
-        var dual = scenario == "dual";
-        var sweep = scenario is "sweep" or "dual";
-        var search = scenario is "keep" or "cancel-prompt" or "timeout";
+        var sweet = scenario.StartsWith("sweet", StringComparison.Ordinal);
+        var dual = scenario is "dual" or "sweet";
+        var custom = scenario.StartsWith("custom-", StringComparison.Ordinal) || scenario == "custom";
+        var sweep = scenario is "sweep" or "dual" or "custom-sweep";
+        var search = scenario is "sweet-limit" or "custom-limit" or "custom-wait-stop" or "keep" or "cancel-prompt";
         var model = dual ? "Ryzen 9 9950X" : "Ryzen 7 9800X3D";
         var catalogFmax = StandardFmaxLookup.Resolve(model).FmaxMhz!.Value;
-        var atCatalog = scenario is "original" or "cancel-terminal" or "stop-failure" or "unverified";
+        var atCatalog = scenario is "custom-sweep" or "original" or "cancel-terminal" or "stop-failure" or "unverified";
         var cores = Enumerable.Range(0, dual ? 4 : 2)
             .Select(i => new CalculationCore(i, i / 2, [2 * i, 2 * i + 1], 1 + i % 2, i == 0, i == 1))
             .ToArray();
@@ -107,8 +120,9 @@ static async Task RunTests()
             dual ? 2 : 1, cores.Length, cores.Length * 2, cores);
         var req = new CalculationStartRequest(Guid.NewGuid().ToString(),
             search ? CalculationMode.VoltageLimit : CalculationMode.Alignment, cpu, initial,
-            new(-40, 3000, 500, 100, 1500, 15, 10000, scenario == "ranking", true),
-            sweep);
+            new(defaults.MinimumCoOffset, 3000, 500, 100, 1500, 15, 10000, scenario == "ranking", true),
+            sweep, custom ? catalogFmax + 150 : null, sweet,
+            EnableSweetSpotUndervoltProbe: scenario is "sweet-probe" or "sweet-cancel" or "sweet-wait-stop");
         using var cancel = new CancellationTokenSource();
         var ports = new MemoryPorts(req, scenario, cancel);
         if (scenario == "preset")
@@ -167,8 +181,15 @@ static async Task RunTests()
             continue;
         }
         var executor = new CalculationHardwareExecutor(ports, ports, ports, ports,
-            (_, _) => Task.CompletedTask, scenario == "split" ? null : ports);
+            (_, _) => Task.CompletedTask, scenario is "split" or "sweet-split" ? null : ports);
         var prompts = 0;
+        var waiting = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<T> PendingReply<T>(CancellationToken token)
+        {
+            waiting.SetResult(token);
+            // Simulate a dialog that never replies, even when its owner cancels.
+            return new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously).Task;
+        }
         Task<bool> Answer(AwaitUserDecisionDecision prompt, CancellationToken token)
         {
             prompts++;
@@ -177,22 +198,59 @@ static async Task RunTests()
                 cancel.Cancel();
                 throw new OperationCanceledException(token);
             }
-            if (scenario == "timeout")
-            {
-                var now = DateTimeOffset.UtcNow;
-                Expect(CalculationActionDeadlinePolicy.GetEvidenceDeadline(prompt, now) == now.AddMinutes(10),
-                    "dialog deadline");
-                // Simulate expiry without changing the production clock or waiting ten minutes.
-                throw new OperationCanceledException(token);
-            }
+            Expect(CalculationActionDeadlinePolicy.GetEvidenceDeadline(prompt, DateTimeOffset.UtcNow) is null,
+                scenario + " no profile deadline");
+            if (scenario == "custom-wait-stop")
+                return PendingReply<bool>(token);
             return Task.FromResult(false);
+        }
+        Task<int?> SelectSweet(AwaitSweetSpotDecision prompt, CancellationToken token)
+        {
+            Expect(!ports.IsRunning && prompt.Report.CcdResults.Count == cpu.CcdCount,
+                scenario + " idle at selection");
+            Expect(CalculationActionDeadlinePolicy.GetEvidenceDeadline(prompt, DateTimeOffset.UtcNow) is null,
+                scenario + " no sweet spot deadline");
+            if (req.EnableSweetSpotUndervoltProbe)
+            {
+                Expect(prompt.Report.UsesProbe && prompt.Report.ProbeOffset == req.Settings.MinimumOffset &&
+                    prompt.Report.CcdResults.All(c => c.ProbePoints?.Count == c.Points.Count),
+                    scenario + " complete probe");
+                Expect(ports.Offsets.Values.All(co => co == 0), scenario + " neutral CO at confirmation");
+            }
+            if (scenario == "sweet-wait-stop") return PendingReply<int?>(token);
+            if (scenario == "sweet-clamp") Expect(prompt.Report.StopReason == "clamped", "verified clamp");
+            if (scenario is "sweet-floor4250" or "sweet-floor4300")
+                Expect(prompt.Report.StopReason == "clamped" &&
+                    prompt.Report.MinimumScannedFmaxMhz == (scenario == "sweet-floor4250" ? 4250 : 4300),
+                    scenario + " verified device floor");
+            if (scenario == "sweet-reject") Expect(prompt.Report.StopReason == "write_rejected", "verified rejection");
+            return Task.FromResult<int?>(scenario switch
+            {
+                "sweet-cancel" => null,
+                "sweet-invalid" => 4711,
+                _ => 4750,
+            });
         }
         CalculationExecutionResult? result = null;
         Exception? failure = null;
         try
         {
-            result = await executor.RunAsync(req, environment, topology, DateTimeOffset.UtcNow,
-                Answer, ports, cancel.Token);
+            var run = executor.RunAsync(req, environment, topology, DateTimeOffset.UtcNow,
+                Answer, ports, cancel.Token, sweet ? SelectSweet : null);
+            if (scenario is "custom-wait-stop" or "sweet-wait-stop")
+            {
+                await Task.WhenAny(run, waiting.Task);
+                Expect(waiting.Task.IsCompletedSuccessfully && !run.IsCompleted && !ports.IsRunning,
+                    scenario + " waiting with workload stopped");
+                var dialogToken = await waiting.Task;
+                Expect(dialogToken.CanBeCanceled && !dialogToken.IsCancellationRequested,
+                    scenario + " still pending");
+                cancel.Cancel();
+                Expect(dialogToken.IsCancellationRequested, scenario + " dialog notified");
+                result = await run.WaitAsync(TimeSpan.FromSeconds(5));
+            }
+            else
+                result = await run;
         }
         catch (Exception ex) { failure = ex; }
 
@@ -224,16 +282,32 @@ static async Task RunTests()
             LocalHistory.ArchiveAfterReview();
             continue;
         }
-        var expectedFmax = result is { Result.ResultCode: null } ? catalogFmax : initial.FmaxMhz;
+        var expectedFmax = !sweet && !custom && result is { Result.ResultCode: null } ? catalogFmax : initial.FmaxMhz;
         Expect(ports.Offsets.OrderBy(p => p.Key).SequenceEqual(initial.Offsets.OrderBy(p => p.Key)) &&
             ports.Fmax == expectedFmax && !LocalHistory.RequiresReview, scenario + " restored");
+        if (scenario is "sweet-cancel" or "sweet-wait-stop" or "sweet-unknown" or "sweet-drift" or "sweet-recheck" or "sweet-late" or "sweet-invalid")
+        {
+            var audit = LocalHistory.ReadSession(req.SessionId);
+            if (scenario is "sweet-drift" or "sweet-recheck")
+                Expect(failure is InvalidDataException && failure.Message.Contains(scenario == "sweet-recheck"
+                    ? "target=4225, previous=4250, read=4250, confirmed=4300"
+                    : "target=4225, previous=4250, read=4350", StringComparison.Ordinal),
+                    scenario + " readback diagnostics");
+            Expect(failure != null && result == null && audit.Session.LinkedProfiles == 0 &&
+                audit.Session.Status == (scenario switch
+                {
+                    "sweet-wait-stop" or "sweet-cancel" => "cancelled",
+                    _ => "aborted",
+                }), scenario + " failed closed");
+            continue;
+        }
         if (scenario is "cancel-terminal" or "cancel-standard")
         {
             Expect(failure is OperationCanceledException &&
                 ports.FinalReads == (atCatalog ? 1 : 2), scenario + " cancellation during restore");
             continue;
         }
-        if (scenario is "cancel-prompt" or "timeout" or "cancel-window" or "sensor" or "drift")
+        if (scenario is "custom-wait-stop" or "custom-cancel" or "cancel-prompt" or "measurement-timeout" or "cancel-window" or "sensor" or "drift")
         {
             Expect(scenario switch
             {
@@ -244,8 +318,8 @@ static async Task RunTests()
             var status = LocalHistory.ReadSession(req.SessionId).Session.Status;
             Expect(status == (scenario switch
             {
-                "timeout" => "timeout",
-                "cancel-prompt" or "cancel-window" => "cancelled",
+                "measurement-timeout" => "timeout",
+                "custom-wait-stop" or "custom-cancel" or "cancel-prompt" or "cancel-window" => "cancelled",
                 _ => "aborted",
             }), scenario + " audit state");
             Expect(ports.FinalReads == 1 && (!search || prompts == 1), scenario + " independent verification");
@@ -253,7 +327,7 @@ static async Task RunTests()
         }
         if (failure is not null) throw new Exception(scenario, failure);
         var archive = LocalHistory.ReadSession(req.SessionId);
-        if (scenario == "invalid")
+        if (scenario is "invalid" or "custom-invalid")
         {
             Expect(result?.Result.ResultCode == CalculationEngine.AllZeroAlignmentResultCode &&
                 archive.Session.Status == "invalid" && archive.Session.LinkedProfiles == 0,
@@ -262,15 +336,62 @@ static async Task RunTests()
         }
         Expect(result is { Result.ResultCode: null } && result.RestoredFmaxMhz == expectedFmax &&
             archive.Session.RestoredFmaxMhz == expectedFmax, scenario + " recorded target");
+        if (sweet)
+        {
+            if (scenario == "sweet-probe")
+                Expect(archive.Result?.SweetSpot is { UsesProbe: true } stored &&
+                    stored.ProbeOffset == req.Settings.MinimumOffset &&
+                    stored.CcdResults.All(c => c.ProbePoints?.Count > 0) && archive.Request.EnableSweetSpotUndervoltProbe,
+                    "both V/F curves persisted");
+            var profiles = LocalHistory.Profiles(environment).Where(p =>
+                p.SourceReportPath?.StartsWith("session:" + req.SessionId + "/", StringComparison.Ordinal) == true).ToArray();
+            Expect(archive.Result?.SweetSpot?.SelectedFmaxMhz == 4750 && archive.Session.TestFmaxMhz == 4750 &&
+                profiles.Length > 0 && profiles.All(p => p.FmaxMhz == 4750 && p.ApplyFmax && p.Offsets.Count == cores.Length),
+                scenario + " selected frequency and offsets persisted");
+            Expect(archive.Steps.Any(s => s.Evidence is SweetSpotSelectionEvidence { SelectedFmaxMhz: 4750 }) &&
+                archive.Steps.Where(s => s.Decision is MeasureVoltageWindowDecision m &&
+                    m.Progress.StageCode != "fmax_sweet_spot_sweep").All(s =>
+                    ((MeasureVoltageWindowDecision)s.Decision).FmaxMhz == 4750), scenario + " target carried forward");
+            var boot = new LastAppliedConfigurationStore(Path.Combine(isolated, scenario + "-snapshot.bin"));
+            await boot.SaveAsync(profiles[0] with { BootBackend = "Arca", BootExecutable = program }, CancellationToken.None);
+            var snapshot = await boot.LoadAsync(CancellationToken.None);
+            Expect(snapshot?.FmaxMhz == 4750 && snapshot.ApplyFmax &&
+                snapshot.Offsets.OrderBy(p => p.Key).SequenceEqual(profiles[0].Offsets.OrderBy(p => p.Key)),
+                scenario + " isolated boot snapshot");
+            var destination = Path.Combine(AppContext.BaseDirectory, scenario + ".zip");
+            await MainViewModel.ExportHistoryAsync(req.SessionId, destination);
+            using var bundle = System.IO.Compression.ZipFile.OpenRead(destination);
+            using var json = System.Text.Json.JsonDocument.Parse(bundle.GetEntry("result.json")!.Open());
+            var session = json.RootElement.GetProperty("session");
+            Expect(session.GetProperty("target_fmax_mhz").GetInt32() == 4750 &&
+                session.GetProperty("sweet_spot").GetProperty("selected_fmax_mhz").GetInt32() == 4750 &&
+                session.GetProperty("fmax_restore_source").GetString() == "pre_run", scenario + " exported report");
+            if (scenario == "sweet-limit") Expect(prompts == 1, "sweet voltage limit");
+            continue;
+        }
         if (scenario != "split")
             Expect(ports.FinalReads == (scenario == "retry" ? 2 : 1), scenario + " final read count");
-        if (scenario is "standard" or "original")
+        if (custom)
+        {
+            var profiles = LocalHistory.Profiles(environment)
+                .Where(p => p.SourceReportPath?.StartsWith("session:" + req.SessionId + "/", StringComparison.Ordinal) == true).ToList();
+            Expect(profiles.Count > 0 && profiles.All(p => p.FmaxMhz == req.TargetFmaxMhz) &&
+                archive.Session.TestFmaxMhz == req.TargetFmaxMhz &&
+                archive.Request.TargetFmaxMhz == req.TargetFmaxMhz, scenario + " profiles and history");
+            var destination = Path.Combine(AppContext.BaseDirectory, scenario + ".zip");
+            await MainViewModel.ExportHistoryAsync(req.SessionId, destination);
+            using var bundle = System.IO.Compression.ZipFile.OpenRead(destination);
+            using var json = System.Text.Json.JsonDocument.Parse(bundle.GetEntry("result.json")!.Open());
+            Expect(json.RootElement.GetProperty("session").GetProperty("test_fmax_mhz").GetInt32() == req.TargetFmaxMhz,
+                scenario + " history re-export");
+        }
+        if (scenario is "standard" or "original" or "custom")
         {
             var session = MainViewModel.ConvertResult(result!, req,
                 new CpuInfo("AuthenticAMD", cpu.Model, cpu.PhysicalCoreCount, cpu.LogicalProcessorCount, true),
                 new SensorOption("test", "", "", "", null));
-            Expect(session.FmaxRestoreSource == "local_catalog" &&
-                session.RestoredFmaxMhz == expectedFmax && session.RestoredOriginalHardwareState == atCatalog,
+            Expect(session.FmaxRestoreSource == (custom ? "pre_run" : "local_catalog") &&
+                session.RestoredFmaxMhz == expectedFmax && session.RestoredOriginalHardwareState == (custom || atCatalog),
                 scenario + " report target");
             var blocked = Path.Combine(isolated, "obstruction");
             File.WriteAllText(blocked, "fixture");
@@ -299,6 +420,13 @@ static async Task RunTests()
                 scenario + " windows and checkpoints");
             var rebuilt = LocalHistory.Tuning(cpu.Model, environment, topology, cpu.PhysicalCoreCount,
                 cpu.CcdCount, catalogFmax);
+            if (custom)
+            {
+                Expect(rebuilt.CurveSet == null && LocalHistory.Quality(cpu.Model, environment, topology,
+                    cpu.PhysicalCoreCount, cpu.CcdCount, catalogFmax).SampleCount == 0,
+                    "custom sweep isolated even when original equals standard");
+                continue;
+            }
             Expect(rebuilt.CurveSet?.Aligned.Points.Count == 17, scenario + " curve rebuild");
             var wrong = LocalHistory.Tuning(cpu.Model, environment, topology, cpu.PhysicalCoreCount,
                 cpu.CcdCount, initial.FmaxMhz);
@@ -321,7 +449,13 @@ sealed class MemoryPorts(CalculationStartRequest start, string scenario, Cancell
     public int Fmax { get; private set; } = start.InitialHardware.FmaxMhz + (scenario == "stale" ? 25 : 0);
     public bool IsRunning { get; private set; }
 
-    public void Report(DecisionProgress p) => _core = p.PhysicalCoreId ?? 0;
+    private bool _sweet;
+    private bool _recheckFloor;
+    public void Report(DecisionProgress p)
+    {
+        _core = p.PhysicalCoreId ?? 0;
+        _sweet = p.StageCode == "fmax_sweet_spot_sweep";
+    }
     public Task<CoreTopology> GetEnabledCoreMappingAsync(CancellationToken ct) =>
         Task.FromResult(CoreTopology.Create(start.Cpu.Cores.ToDictionary(
             c => c.PhysicalCoreId, c => c.LogicalProcessorIds.AsEnumerable())));
@@ -341,6 +475,21 @@ sealed class MemoryPorts(CalculationStartRequest start, string scenario, Cancell
     public Task SetFmaxAsync(int mhz, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
+        if (_sweet && mhz == 4325)
+        {
+            if (scenario == "sweet-unknown") throw new BackendException("synthetic transport failure");
+            if (scenario == "sweet-clamp") return Task.CompletedTask;
+            if (scenario == "sweet-reject") throw new BackendException("rejection",
+                new CurveAlign.Infrastructure.Smu.FmaxRejectedException(mhz, new InvalidOperationException()));
+        }
+        if (_sweet && mhz == 4275 && scenario == "sweet-floor4300") mhz = 4300;
+        if (_sweet && mhz == 4225)
+        {
+            if (scenario is "sweet-floor4250" or "sweet-recheck") mhz = 4250;
+            _recheckFloor = scenario == "sweet-recheck";
+            if (scenario == "sweet-drift") mhz = 4350;
+        }
+        if (!_sweet && scenario == "sweet-late" && mhz == 4750) mhz += 25;
         Fmax = mhz;
         if (DriftAfterFmax)
         {
@@ -360,6 +509,7 @@ sealed class MemoryPorts(CalculationStartRequest start, string scenario, Cancell
             if (scenario is "cancel-terminal" or "cancel-standard") cancel.Cancel();
             if (scenario == "unverified" || (scenario == "retry" && FinalReads == 1)) fmax += 25;
         }
+        else if (_recheckFloor && _sweet && fmax == 4250) fmax = 4300;
         else if (scenario == "drift" && _time != 0) fmax += 25;
         return Task.FromResult(new HardwareControlState(Offsets.ToDictionary(), fmax));
     }
@@ -377,12 +527,14 @@ sealed class MemoryPorts(CalculationStartRequest start, string scenario, Cancell
     public Task<long> PrepareMeasurementWindowAsync(CancellationToken ct) => Task.FromResult(_time);
     public Task<VoltageSample> ReadVoltageAsync(CancellationToken ct)
     {
-        if (scenario == "cancel-window") cancel.Cancel();
+        if (scenario is "cancel-window" or "custom-cancel") cancel.Cancel();
+        // Simulate expiry inside a measurement without waiting for the real grace period.
+        if (scenario == "measurement-timeout") throw new OperationCanceledException(ct);
         ct.ThrowIfCancellationRequested();
         if (scenario == "sensor") throw new SensorException("Synthetic sensor loss.");
         _time += 100_000_000;
         return Task.FromResult(new VoltageSample(_time, DateTimeOffset.UtcNow,
-            1.1 + (scenario == "invalid" ? 0 : _core * 0.025) + Offsets[_core] * 0.005, "test", "memory"));
+            1.1 + (scenario is "invalid" or "custom-invalid" ? 0 : _core * 0.025) + Offsets[_core] * 0.005, "test", "memory"));
     }
     public Task StartAsync(int id, CancellationToken ct)
     {

@@ -16,7 +16,7 @@ namespace CurveAlign.App.Views;
 public partial class MainWindow : Window, IUserInteraction, IAsyncDisposable
 {
     internal const double CompactWidth = 620;
-    internal const double CompactHeight = 420;
+    internal const double CompactHeight = 466;
     internal const double DetailedWidth = 1340;
     internal const double DetailedHeight = 830;
     private readonly MainViewModel _viewModel;
@@ -24,6 +24,15 @@ public partial class MainWindow : Window, IUserInteraction, IAsyncDisposable
         new(TaskCreationOptions.RunContinuationsAsynchronously);
     private bool _closeWhenIdle;
     private bool _isDetailedView;
+
+    private void CoFloor_SelectionChanged(object sender, SelectionChangedEventArgs e) =>
+        CustomCoFloorWindow.OnPresetChanged(sender, e);
+
+    private void AdjustTestFmax_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string tag })
+            _viewModel.AdjustTestFmax(tag switch { "-1" => -1, "1" => 1, _ => 0 });
+    }
 
     public MainWindow() : this(null, null, false)
     {
@@ -71,11 +80,19 @@ public partial class MainWindow : Window, IUserInteraction, IAsyncDisposable
 
     private async void Window_Loaded(object sender, RoutedEventArgs e)
     {
+        if (!_initializationCompleted.Task.IsCompleted)
+            await InitializeMainAsync();
+    }
+
+    private async Task InitializeMainAsync()
+    {
         SetDetailedView(false);
         try
         {
             await _viewModel.InitializeAsync();
             LocalizeResultHeaders();
+            _viewModel.SchedulingChanged += SyncTray;
+            SyncTray();
             _initializationCompleted.TrySetResult();
         }
         catch (Exception exception)
@@ -83,6 +100,8 @@ public partial class MainWindow : Window, IUserInteraction, IAsyncDisposable
             _initializationCompleted.TrySetException(exception);
             if (!_viewModel.IsScreenshotMode)
             {
+                if (!IsVisible)
+                    Show();
                 await ShowErrorAsync(exception.Message, ProductInfo.DisplayName);
                 if (_viewModel.SettingsLoadFailed)
                     Close();
@@ -105,7 +124,7 @@ public partial class MainWindow : Window, IUserInteraction, IAsyncDisposable
         }
         else
         {
-            WindowLayout.Fit(this, CompactWidth, CompactHeight, 560, 380, preserveCenter: true);
+            WindowLayout.Fit(this, CompactWidth, CompactHeight, 560, 440, preserveCenter: true);
         }
     }
 
@@ -121,6 +140,13 @@ public partial class MainWindow : Window, IUserInteraction, IAsyncDisposable
 
     private void Window_Closing(object? sender, CancelEventArgs e)
     {
+        if (_traySaving || (_viewModel.IsIdle && CanHideInTray && EnsureTray()))
+        {
+            e.Cancel = true;
+            if (!_traySaving)
+                Hide();
+            return;
+        }
         if (_viewModel.IsInitializing)
         {
             e.Cancel = true;
@@ -149,9 +175,13 @@ public partial class MainWindow : Window, IUserInteraction, IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        ShutdownScheduling();
         await _viewModel.DisposeAsync();
         GC.SuppressFinalize(this);
     }
+
+    private void Scheduler_Click(object sender, RoutedEventArgs e) =>
+        new CcdSchedulerWindow(_viewModel) { Owner = this }.ShowDialog();
 
     private void Settings_Click(object sender, RoutedEventArgs e) =>
         _viewModel.RequestSoftwareSettings();
@@ -287,10 +317,12 @@ public partial class MainWindow : Window, IUserInteraction, IAsyncDisposable
     internal ConfirmationWindow OpenConfirmationForScreenshot()
     {
         var window = new ConfirmationWindow(
-            _viewModel.L["start_warning"],
+            _viewModel.CalculationWarning(_viewModel.SelectedFmaxMhz + 150, 5250),
             _viewModel.L["run_confirm_title"],
             _viewModel.L.Language)
-        { Owner = this };
+        { Owner = this, Width = 580 };
+        window.SweepDescription.Text = _viewModel.SweepDescription(_viewModel.SelectedFmaxMhz + 150, 136, 4);
+        window.SweepOption.Visibility = Visibility.Visible;
         window.Show();
         return window;
     }
@@ -370,6 +402,9 @@ public partial class MainWindow : Window, IUserInteraction, IAsyncDisposable
     {
         Window window = option switch
         {
+            "--screenshot-scheduler" => new CcdSchedulerWindow(_viewModel),
+            "--screenshot-sweet" => SweetSpotWindow.Example(_viewModel.L, false),
+            "--screenshot-sweet-linear" => SweetSpotWindow.Example(_viewModel.L, true),
             "--screenshot-error" => new NoticeWindow(
                 _viewModel.L["ranking_invalid"],
                 _viewModel.L["error"],
@@ -411,7 +446,7 @@ public partial class MainWindow : Window, IUserInteraction, IAsyncDisposable
     {
         if (ResultsGrid.Columns.Any(column => Equals(column.Header, header)))
             return;
-        ResultsGrid.Columns.Insert(ResultsGrid.Columns.Count - 1, new DataGridTextColumn
+        ResultsGrid.Columns.Add(new DataGridTextColumn
         {
             Header = header,
             Binding = new Binding($"Profiles[{header}]"),
@@ -423,7 +458,7 @@ public partial class MainWindow : Window, IUserInteraction, IAsyncDisposable
     private void ResetProfileColumns()
     {
         while (ResultsGrid.Columns.Count > 9)
-            ResultsGrid.Columns.RemoveAt(ResultsGrid.Columns.Count - 2);
+            ResultsGrid.Columns.RemoveAt(ResultsGrid.Columns.Count - 1);
         StatusColumn.Visibility = _viewModel.ResultStatusVisible
             ? Visibility.Visible
             : Visibility.Collapsed;
@@ -468,6 +503,34 @@ public partial class MainWindow : Window, IUserInteraction, IAsyncDisposable
             ResultsGrid.Columns[index].Header = _viewModel.L[keys[index]];
     }
 
+    private bool ShowDecisionDialog(Window dialog, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (WindowState == WindowState.Minimized)
+            WindowState = WindowState.Normal;
+        Activate();
+        dialog.Loaded += (_, _) => dialog.Activate();
+        using var registration = token.Register(() => Dispatcher.InvokeAsync(() =>
+        {
+            if (dialog.IsVisible)
+                dialog.Close();
+        }));
+        token.ThrowIfCancellationRequested();
+        bool accepted = dialog.ShowDialog() == true;
+        token.ThrowIfCancellationRequested();
+        return accepted;
+    }
+
+    public Task<int?> SelectSweetSpotAsync(
+        CurveAlign.Calculation.Engine.AwaitSweetSpotDecision decision, CancellationToken token) =>
+        OnUiThreadAsync<int?>(() =>
+        {
+            token.ThrowIfCancellationRequested();
+            var dialog = new SweetSpotWindow(decision, _viewModel.L) { Owner = this };
+            bool accepted = ShowDecisionDialog(dialog, token);
+            return accepted ? dialog.SelectedFmaxMhz : null;
+        });
+
     public Task<bool?> NextProfileAsync(string message, string title, CancellationToken token) =>
         OnUiThreadAsync<bool?>(() =>
         {
@@ -480,13 +543,7 @@ public partial class MainWindow : Window, IUserInteraction, IAsyncDisposable
             dialog.FinishButton.Visibility = Visibility.Visible;
             dialog.FinishButton.Content = chinese ? "结束搜索并保留" : "Finish and keep";
             dialog.SafeDefaultText.Visibility = Visibility.Collapsed;
-            using var registration = token.Register(() => Dispatcher.InvokeAsync(() =>
-            {
-                if (dialog.IsVisible)
-                    dialog.Close();
-            }));
-            var accepted = dialog.ShowDialog() == true;
-            token.ThrowIfCancellationRequested();
+            bool accepted = ShowDecisionDialog(dialog, token);
             return accepted ? !dialog.FinishSearch : null;
         });
 
@@ -494,6 +551,7 @@ public partial class MainWindow : Window, IUserInteraction, IAsyncDisposable
         OnUiThreadAsync<bool?>(() =>
         {
             var dialog = new ConfirmationWindow(message, title, _viewModel.L.Language) { Owner = this };
+            dialog.Width = 580;
             dialog.SweepDescription.Text = description;
             dialog.SweepOption.IsChecked = measure;
             dialog.SweepOption.Visibility = Visibility.Visible;

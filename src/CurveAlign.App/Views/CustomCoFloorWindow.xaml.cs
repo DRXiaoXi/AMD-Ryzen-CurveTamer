@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 using System.Globalization;
 using System.Windows;
+using System.Windows.Controls;
 using CurveAlign.App.Presentation;
 using CurveAlign.Core.Domain;
 
@@ -24,6 +25,21 @@ public partial class CustomCoFloorWindow : SmoothWindow
         CancelButton.Content = chinese ? "取消" : "Cancel";
         SaveButton.Content = chinese ? "使用下限" : "Use floor";
         FloorInput.Text = viewModel.MinimumCoOffset.ToString(CultureInfo.InvariantCulture);
+    }
+
+    internal static void OnPresetChanged(object sender, SelectionChangedEventArgs e)
+    {
+        // Both views observe the same preset. Ignore hidden controls and settings initialization.
+        if (sender is not ComboBox { IsLoaded: true, IsVisible: true, IsEnabled: true,
+                DataContext: MainViewModel { IsScreenshotMode: false, IsIdle: true } model } combo ||
+            e.AddedItems is not [ChoiceItem<CoFloorPreset> { Value: CoFloorPreset.Custom }] ||
+            e.RemovedItems is not [ChoiceItem<CoFloorPreset> previous] ||
+            Window.GetWindow(combo) is not { IsActive: true } owner)
+            return;
+
+        var dialog = new CustomCoFloorWindow(model) { Owner = owner };
+        if (dialog.ShowDialog() != true)
+            model.SelectedCoFloorPreset = previous.Value;
     }
 
     private void Save_Click(object sender, RoutedEventArgs e)
